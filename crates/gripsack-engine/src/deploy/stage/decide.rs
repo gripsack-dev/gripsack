@@ -193,7 +193,7 @@ impl Preview {
 }
 
 /// The place of a slot.
-pub(super) fn place(slot: &Slot, home: &Path, state: &Path) -> io::Result<Place> {
+pub(in crate::deploy) fn place(slot: &Slot, home: &Path, state: &Path) -> io::Result<Place> {
     let served = slot
         .served()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, slot.destination.clone()))?;
@@ -229,6 +229,15 @@ pub(super) struct ReadObserved {
     pub(super) regular_file: bool,
 }
 
+impl ReadObserved {
+    /// Nothing is there.
+    pub(super) const ABSENT: Self = Self {
+        live: Live::Absent,
+        modeless: None,
+        regular_file: false,
+    };
+}
+
 /// The same, through `FsRead` alone: as observed, and, when a file there
 /// reads `0777` (the read-only half of `apply`'s probe), also as `apply`
 /// observes it where the filesystem keeps no permission bits; and the
@@ -241,11 +250,7 @@ pub(super) fn seen_read<F: FsRead>(
     slot: &Slot,
 ) -> io::Result<ReadObserved> {
     let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
-        return Ok(ReadObserved {
-            live: Live::Absent,
-            modeless: None,
-            regular_file: false,
-        });
+        return Ok(ReadObserved::ABSENT);
     };
     let regular_file = match fs.metadata(&dir, &place.name) {
         Ok(meta) => meta.kind == ObjectKind::File,

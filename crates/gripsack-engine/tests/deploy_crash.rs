@@ -223,6 +223,14 @@ fn old_or_new(image: &MemFs, references: &[View; 2]) -> Result<u64, String> {
         .ok_or(format!("current is {current}"))?;
     let mut got = view(image);
     got.retain(|(path, _, _)| !before.contains_key(path));
+    // A directory Gripsack made stays only for the working file in it.
+    got.retain(|entry| {
+        let (path, here, _) = entry;
+        let holds = before
+            .keys()
+            .any(|kept| kept.starts_with(&format!("{path}/")));
+        *here != Found::Dir || !holds || wanted.contains(entry)
+    });
     ensure(&got == wanted, || {
         format!("generation {current}: {got:?}\nwanted {wanted:?}")
     })?;

@@ -801,7 +801,7 @@
       ]
     },
     "gripsack_engine::deploy::origins::Origins": {
-      "sha256": "d5e7ea084cc4f26d2073462c41320b2275323c3416827ba6c5fa100ef721c92a",
+      "sha256": "50dff1fb28c76fe231cba4fcffe6ad366ebbc2486450595d6127b55d88fc45ef",
       "covered_adts": {
         "gripsack_engine::deploy::generation::Displaced": {
           "kind": "struct",
@@ -847,6 +847,15 @@
                     "std::option::Option",
                     "std::string::String"
                   ]
+                },
+                {
+                  "name": "directories",
+                  "ty": "std::collections::BTreeSet<std::string::String>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::collections::BTreeSet",
+                    "std::string::String"
+                  ]
                 }
               ]
             }
@@ -884,6 +893,7 @@
       "unfollowed_external": [
         "std::alloc::Global",
         "std::collections::BTreeMap",
+        "std::collections::BTreeSet",
         "std::option::Option",
         "std::string::String"
       ]

@@ -244,13 +244,13 @@ const SCENES: &[(&str, Set)] = &[
     ("E0514-damaged-state", |scene| {
         world::dir(&scene.fs, &format!("{STATE}/store"));
     }),
-    // Generation 1 deployed `~/.config/plugin` as a whole-directory link, and
-    // the new manifest asks for `~/.config/plugin/child` directly inside it.
-    ("E0518-whole-overlap", |scene| {
+    // Generation 1 took over a file at `~/.config/plugin`, and the new
+    // manifest asks for `~/.config/plugin/child`: the file would return there.
+    ("E0518-in-the-way", |scene| {
         home_workspace(scene);
         gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
-        let whole_manifest = format!(
-            r#"{{"format": 1, "env": null, "slots": [{{"destination": "~/.config/plugin", "mode": "whole", "object": "{}", "exec": false, "private": false, "source": "{STATE}/store/{}"}}]}}"#,
+        let manifest = format!(
+            r#"{{"format": 1, "env": null, "slots": [{{"destination": "~/.config/plugin", "mode": "copy", "object": "{}", "exec": false, "private": false, "displaced": {{"object": "{}", "perm": 420}}}}]}}"#,
             "a".repeat(64),
             "b".repeat(64)
         );
@@ -258,7 +258,7 @@ const SCENES: &[(&str, Set)] = &[
         world::file(
             &scene.fs,
             &format!("{STATE}/generations/1/manifest"),
-            whole_manifest.as_bytes(),
+            manifest.as_bytes(),
             0o600,
         );
         scene

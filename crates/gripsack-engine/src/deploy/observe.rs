@@ -72,6 +72,15 @@ pub fn gone(name: &Name) -> io::Result<Name> {
     hidden(&bytes)
 }
 
+/// `~/P` or `/P` as an absolute path.
+#[tauten::pure]
+pub(super) fn absolute(home: &Path, path: &str) -> PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
 impl Place {
     /// `destination` is `~/P` or `/P`; `served` is its path below a
     /// generation (`home/P`, `root/P` or `bin/NAME`).
@@ -80,10 +89,7 @@ impl Place {
     ///
     /// `InvalidInput` for a destination with no final component.
     pub fn new(home: &Path, state: &Path, destination: &str, served: &str) -> io::Result<Self> {
-        let path = match destination.strip_prefix("~/") {
-            Some(rest) => home.join(rest),
-            None => PathBuf::from(destination),
-        };
+        let path = absolute(home, destination);
         let invalid = || io::Error::new(io::ErrorKind::InvalidInput, destination.to_owned());
         let parent = path.parent().ok_or_else(invalid)?.to_path_buf();
         let name = Name::new(path.file_name().ok_or_else(invalid)?)?;

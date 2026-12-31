@@ -2072,7 +2072,7 @@ fn converge_reports_what_it_put_back_including_on_recovery() {
 
 // claim: DEP-53
 #[test]
-fn whole_link_lifecycle_and_overlap_refusal() {
+fn whole_link_lifecycle() {
     use gripsack_engine::deploy::{self, stage};
     use gripsack_engine::port::{MemFs, MemLocks};
     use gripsack_manifest::diag::FileId;
@@ -2259,43 +2259,12 @@ fn whole_link_lifecycle_and_overlap_refusal() {
     )
     .unwrap();
 
-    // 6. Cross-generation overlap refused BOTH ways on apply AND rollback (E0518) before current switches:
-    // (a) current = whole `~/.config/plugin` (gen 1) -> apply nested leaf `~/.CONFIG/Plugin/child`: E0518!
+    // 6. Only another spelling of the same directory is refused (E0518); the
+    // switch itself is `tests/crossing.rs`.
     write(&fs, &format!("{WORKSPACE}/leaf.txt"), b"leaf\n", 0o644);
     let nested_toml = "[files]\n\"~/.CONFIG/Plugin/child\" = { link = \"leaf.txt\" }\n";
     let err = apply_toml(&fs, nested_toml).unwrap_err();
-    assert_eq!(err.code(), "E0518", "expected E0518 whole->nested: {err}");
-    assert_eq!(current(&fs), Some(1));
-
-    // (b) Transition through empty intermediate generation (gen 3), then apply nested leaf (gen 4).
-    converged(apply_toml(&fs, "[files]\n").unwrap());
-    assert_eq!(current(&fs), Some(3));
-    converged(apply_toml(&fs, nested_toml).unwrap());
-    assert_eq!(current(&fs), Some(4));
-
-    // (c) current = nested leaf (gen 4) -> apply whole `~/.config/plugin`: E0518!
-    let err = apply_toml(&fs, whole_toml).unwrap_err();
-    assert_eq!(err.code(), "E0518", "expected E0518 nested->whole: {err}");
-    assert_eq!(current(&fs), Some(4));
-
-    // (d) current = nested leaf (gen 4) -> rollback directly to gen 1 (whole): E0518 before current changes!
-    let err = rollback(&fs, Some(1)).unwrap_err();
-    assert_eq!(
-        err.code(),
-        "E0518",
-        "expected E0518 rollback nested->whole: {err}"
-    );
-    assert_eq!(current(&fs), Some(4));
-
-    // (e) Roll back to gen 3 (intermediate), then gen 1 (whole), then rollback to gen 4 (nested): E0518!
-    rollback(&fs, Some(3)).unwrap();
-    rollback(&fs, Some(1)).unwrap();
-    let err = rollback(&fs, Some(4)).unwrap_err();
-    assert_eq!(
-        err.code(),
-        "E0518",
-        "expected E0518 rollback whole->nested: {err}"
-    );
+    assert_eq!(err.code(), "E0518", "{err}");
     assert_eq!(current(&fs), Some(1));
 
     // 7. Missing store tree on rollback refuses with E0508 before current switches.

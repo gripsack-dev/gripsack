@@ -451,8 +451,8 @@ input = "intent:granularity-changed"
 output = "generation:granularity-changed"
 plane = "H"
 effect = "write"
-status = "planned_m3"
-issue = "#946"
+status = "shipped"
+evidence = "DEP-64"
 
 [[tool]]
 id = "rollback.granularity"
@@ -461,8 +461,8 @@ input = "generation:granularity-changed"
 output = "home:granularity-earlier"
 plane = "H"
 effect = "write"
-status = "planned_m3"
-issue = "#946"
+status = "shipped"
+evidence = "DEP-64"
 
 [[tool]]
 id = "apply.empty-directory"
@@ -471,8 +471,8 @@ input = "intent:last-file-removed"
 output = "home:directory-removed"
 plane = "H"
 effect = "write"
-status = "planned_m3"
-issue = "#946"
+status = "shipped"
+evidence = "DEP-63"
 
 [[tool]]
 id = "apply.seed"

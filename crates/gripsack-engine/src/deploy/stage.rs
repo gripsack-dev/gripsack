@@ -20,6 +20,7 @@
 //!   roots, and writes `generations/N` under `staging/` and renames it into
 //!   place.
 mod admit;
+mod clear;
 mod decide;
 mod destination;
 mod listing;
@@ -38,16 +39,20 @@ mod whole;
 mod write;
 
 use super::generation::Generation;
+use super::observe::{self, Directories};
 use super::origins::{Entering, Origins};
 use super::{DeployCaps, DeployError, Layout, Settled, Staged, commit, layout, read_generation};
 use crate::port::{Fs, Permissions};
 use crate::progress::Task;
+use clear::Crossing;
 use gripsack_kernel::GenerationId;
 use gripsack_kernel::deploy as kernel;
 use gripsack_kernel::publication::{self, Allocation};
 use observe_slot::{Observed, Observing};
 
 pub use admit::seal_source;
+pub(super) use clear::{above, over, released};
+pub(super) use decide::place;
 pub use decide::{Consent, Decided, Drifted, Preview, Reason, RollbackPreview};
 pub use listing::listing;
 pub use locate::there;
@@ -60,7 +65,6 @@ pub use publish::{
 };
 pub use reasons::diff_reasons;
 pub(super) use reenter::reentering;
-pub(crate) use whole::check_whole_overlap;
 
 /// The manifest's name in a generation.
 pub const MANIFEST: &str = "manifest";
@@ -127,10 +131,20 @@ pub fn stage_observed<F: Fs, S>(
         Some(number) => Some(read_generation(fs, &layout.generations, number)?),
         None => None,
     };
-    check_whole_overlap(current.as_ref(), &planned.generation)?;
     let ledger = Origins::read(fs, &layout.dir)?;
     let origins = Origins::of(fs, &layout.dir, current.as_ref())?;
     let current = current.map(|current| origins.joined(current));
+    let dirs = Directories::new(true);
+    let cleared = Crossing {
+        fs,
+        dirs: &dirs,
+        home: caps.home,
+        state: &state,
+        origins: &origins,
+        consent,
+        modeless: &observe::read_modeless(fs, &layout.dir)?,
+    }
+    .clear(current.as_ref(), &planned.generation)?;
     let Observed {
         slots,
         drifted,
@@ -143,9 +157,10 @@ pub fn stage_observed<F: Fs, S>(
         current: current.as_ref(),
         origins: &origins,
         consent,
+        cleared: &cleared,
         aliases: plan::copy_aliases(&planned),
     }
-    .observe_all(&layout, &planned.generation, &task)?;
+    .observe_all(&layout, &dirs, &planned.generation, &task)?;
     let generation = Generation {
         slots,
         ..planned.generation
@@ -194,7 +209,7 @@ pub fn stage_observed<F: Fs, S>(
         .slots
         .iter()
         .map(|slot| (slot.destination.clone(), slot.displaced));
-    let switching = origins.switching(current.as_ref(), found);
+    let switching = origins.switching(current.as_ref(), found, cleared.made);
     Ok(StageOutcome::Staged(Staged {
         from: settled.current,
         to: number,

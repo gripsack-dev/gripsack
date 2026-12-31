@@ -11,6 +11,8 @@ public import Extracted.GripsackKernel.Capture
 public import Extracted.GripsackKernel.Converge
 public import Extracted.GripsackKernel.Converge.Types
 public import Extracted.GripsackKernel.Cooldown
+public import Extracted.GripsackKernel.Crossing
+public import Extracted.GripsackKernel.Crossing.Types
 public import Extracted.GripsackKernel.Deploy
 public import Extracted.GripsackKernel.Deploy.Types
 public import Extracted.GripsackKernel.Discover

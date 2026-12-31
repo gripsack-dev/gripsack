@@ -104,7 +104,7 @@ impl Code {
         Code::Deploy(DeployCode::RunningAsRoot),
         Code::Deploy(DeployCode::ExternalTarget),
         Code::Deploy(DeployCode::DanglingTarget),
-        Code::Deploy(DeployCode::WholeOverlap),
+        Code::Deploy(DeployCode::InTheWay),
         Code::Store(StoreCode::CorruptObject),
         Code::Store(StoreCode::UnreadableManifest),
         Code::Store(StoreCode::UnreadableRoot),
@@ -525,8 +525,8 @@ pub enum DeployCode {
     /// `W0517`: the target of a current external link is missing, loops or cannot be checked.
     DanglingTarget = 517,
 
-    /// `E0518`: a whole-directory link in one generation overlaps destinations inside it in the other.
-    WholeOverlap = 518,
+    /// `E0518`: something stays where a destination, or a directory above it, has to be.
+    InTheWay = 518,
 }
 
 impl DeployCode {
@@ -549,7 +549,7 @@ impl DeployCode {
             | DeployCode::NoInterpreter
             | DeployCode::DamagedState
             | DeployCode::ExternalTarget
-            | DeployCode::WholeOverlap => Severity::Error,
+            | DeployCode::InTheWay => Severity::Error,
         }
     }
 }

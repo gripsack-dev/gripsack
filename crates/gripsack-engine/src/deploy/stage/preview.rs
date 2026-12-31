@@ -7,14 +7,15 @@ use super::super::hooks::{DueHook, HookDueReason};
 use super::super::observe::{self, Directories};
 use super::super::origins::Origins;
 use super::super::{DeployError, commit, hooks, read_generation};
+use super::clear::{Cleared, Crossing};
 use super::decide::{
-    Decided, Preview, ReadObserved, Reason, RollbackPreview, ledger, place, previewed, seen_read,
+    Consent, Decided, Preview, ReadObserved, Reason, RollbackPreview, ledger, place, previewed,
+    seen_read,
 };
 use super::plan::{CopyAliases, Planned, PreviewPlan, copy_aliases};
 use super::present::{missing, missing_deployable};
 use super::publish::ToolCopyOrigin;
 use super::reasons::diff_reasons;
-use super::whole::check_whole_overlap;
 use crate::port::{FsRead, Name};
 use crate::workspace;
 use gripsack_kernel::deploy::{self as kernel, Action, Live};
@@ -31,7 +32,7 @@ use std::path::{Path, PathBuf};
 ///
 /// # Errors
 ///
-/// What the port refuses.
+/// `E0518` for something in the way; what the port refuses.
 pub fn preview<F: FsRead>(
     fs: &F,
     state: &Path,
@@ -82,7 +83,16 @@ fn compare<F: FsRead>(
     let dirs = Directories::new(false);
     let recorded = recorded(fs, state)?;
     let current = recorded.current;
-    check_whole_overlap(current.as_ref(), to)?;
+    let cleared = Crossing {
+        fs,
+        dirs: &dirs,
+        home,
+        state,
+        origins: &recorded.origins,
+        consent: &Consent::default(),
+        modeless: &recorded.modeless,
+    }
+    .clear(current.as_ref(), to)?;
     let mut observing = Observing {
         fs,
         dirs: &dirs,
@@ -90,6 +100,7 @@ fn compare<F: FsRead>(
         state,
         modeless: &recorded.modeless,
         origins: &recorded.origins,
+        cleared: &cleared,
         unprobed: Vec::new(),
     };
     let mut decided = Vec::new();
@@ -211,6 +222,7 @@ struct Observing<'a, F: FsRead> {
     state: &'a Path,
     modeless: &'a BTreeSet<PathBuf>,
     origins: &'a Origins,
+    cleared: &'a Cleared,
     /// The directories in doubt, each once.
     unprobed: Vec<PathBuf>,
 }
@@ -236,7 +248,11 @@ impl<F: FsRead> Observing<'_, F> {
             live,
             modeless,
             regular_file,
-        } = seen_read(self.fs, self.dirs, &place, slot)?;
+        } = if self.cleared.is_empty(&slot.destination) {
+            ReadObserved::ABSENT
+        } else {
+            seen_read(self.fs, self.dirs, &place, slot)?
+        };
         let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), held(), &live, aliases);
         let mut modes = differing_modes(&live, action, slot, &staged);
         let mut differs = false;
@@ -393,7 +409,7 @@ fn due_hooks<F: FsRead>(
 ///
 /// `E0502` / `E0514` for state format; `E0503` when no target generation
 /// exists; `E0508` when an object the target names is absent from the store;
-/// `E0518` for whole-directory link overlap; `E0509` for port failures.
+/// `E0518` for something in the way; `E0509` for port failures.
 pub fn preview_rollback<F: FsRead>(
     fs: &F,
     state: &Path,
@@ -468,11 +484,6 @@ pub fn preview_rollback<F: FsRead>(
         return Err(DeployError::NoSuchGeneration(target));
     }
     let target_gen = read_generation(fs, &generations, target)?;
-    let current_gen = match current {
-        Some(number) => Some(read_generation(fs, &generations, number)?),
-        None => None,
-    };
-    check_whole_overlap(current_gen.as_ref(), &target_gen)?;
     if let Some(object) = missing(fs, state, &target_gen)? {
         return Err(DeployError::MissingObject {
             generation: target,

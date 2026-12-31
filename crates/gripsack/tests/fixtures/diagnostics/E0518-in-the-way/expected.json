@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0518","severity":"error","message":"`~/.config/plugin` is in the way of `~/.config/plugin/child`: what stood there before gripsack would return","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"`grip apply --take-over` keeps that file in the state directory instead, and `grip status` lists it"}]}

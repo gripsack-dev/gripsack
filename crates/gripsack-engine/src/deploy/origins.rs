@@ -13,9 +13,10 @@
 use super::generation::{Admissions, Displaced, Generation, digest};
 use crate::port::{Fs, FsRead, Name};
 use crate::store::Sha256;
+use gripsack_kernel::crossing::needed;
 use gripsack_kernel::deploy::{Held, Kept};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
 /// The ledger's name in the state directory.
@@ -33,6 +34,9 @@ pub struct Origins {
     /// By destination as the manifest writes it: what stood there, or `null`
     /// for nothing. A destination that is not here was never Gripsack's.
     paths: BTreeMap<String, Option<Displaced>>,
+    /// The directories Gripsack made for its destinations, spelled as they
+    /// are (`DEP-63`). One that nothing needs goes when it is empty.
+    directories: BTreeSet<String>,
 }
 
 impl Default for Origins {
@@ -40,6 +44,7 @@ impl Default for Origins {
         Self {
             format: OriginsFormat::lit::<1>(),
             paths: BTreeMap::new(),
+            directories: BTreeSet::new(),
         }
     }
 }
@@ -116,13 +121,38 @@ impl Origins {
         generation
     }
 
+    /// Whether Gripsack made this directory.
+    pub fn made(&self, directory: &str) -> bool {
+        self.directories.contains(directory)
+    }
+
+    /// The directories Gripsack made that no destination of `to` needs.
+    pub(super) fn leaving(&self, to: &Generation) -> BTreeSet<String> {
+        let needing = destinations(to);
+        self.directories
+            .iter()
+            .filter(|directory| !needed(directory.as_bytes(), &needing))
+            .cloned()
+            .collect()
+    }
+
     /// The ledger of the switch from `from` to `to`: the origins held for
-    /// `from`, and those `to` found.
+    /// `from` and those `to` found, the directories `from` has and those the
+    /// switch makes.
     pub(super) fn switching(
         &self,
         from: Option<&Generation>,
         to: impl IntoIterator<Item = (String, Option<Displaced>)>,
+        made: BTreeSet<String>,
     ) -> Self {
+        let needing = from.map(destinations).unwrap_or_default();
+        let mut directories = made;
+        directories.extend(
+            self.directories
+                .iter()
+                .filter(|directory| needed(directory.as_bytes(), &needing))
+                .cloned(),
+        );
         let mut paths: BTreeMap<_, _> = from
             .into_iter()
             .flat_map(|from| &from.slots)
@@ -135,6 +165,7 @@ impl Origins {
         paths.extend(to);
         Self {
             paths,
+            directories,
             ..Self::default()
         }
     }
@@ -150,6 +181,15 @@ impl Origins {
             .iter()
             .filter_map(|(path, kept)| kept.map(|kept| (path.as_str(), kept.object)))
     }
+}
+
+/// The destinations as the kernel compares them.
+pub(super) fn destinations(generation: &Generation) -> Vec<Vec<u8>> {
+    generation
+        .slots
+        .iter()
+        .map(|slot| slot.destination.as_bytes().to_vec())
+        .collect()
 }
 
 /// What a switch replaces the state directory's `origins` with, and what it

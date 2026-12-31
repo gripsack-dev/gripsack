@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **A directory switches between one link and a link for each file in one command** (#946, D-0133), and back, with `grip apply` or `grip rollback`. Until now `E0518` asked for a generation in between. `E0518` is now only for what would stay in the way: a file of yours, an edit, or the file that was there first, which `--take-over` keeps in the state directory.
+- **Directories Gripsack made are removed when they are empty** (#540, #946) and no longer needed. A directory that was there before, or that you put something in, stays. Those an earlier version made are not known, and stay.
 - **No longer managing a file gives back what was there first** (#945, D-0132), also when you edited it and used `--take-over` more than once: until now the last edit came back and the first file did not. The edit `--take-over` replaces is kept, `apply` names the copy and `grip status` lists it.
 - **A rollback into a path looks at what stands there now** (#945) and gives that back later, not what stood there the first time.
 - **A file you put back by hand at a managed path is an edit** (#945): `grip apply` asks for `--take-over` instead of replacing it again.
