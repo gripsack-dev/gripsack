@@ -259,6 +259,64 @@ fn every_kind_is_restored_exactly() {
     assert!(temporaries(&fs).is_empty());
 }
 
+/// `DEP-59` (#921): files that stood there with the entry's own bytes, one
+/// with other bits (normalized on adoption), need no consent and come back
+/// like any other displaced file, on a rollback and when the paths are no
+/// longer managed. What Gripsack installed into absence still goes.
+// claim: DEP-59
+#[test]
+fn an_equal_file_is_restored_exactly() {
+    let fs = world();
+    let files = [
+        (".linked", 0o644),
+        (".copied", 0o664),
+        (".wide", 0o666),
+        (".secret", 0o600),
+    ];
+    for (rest, perm) in files {
+        write(&fs, &home(rest), b"same\n", perm);
+    }
+    let theirs = |fs: &gripsack_engine::port::MemFs| {
+        for (rest, perm) in files {
+            assert_eq!(
+                found(fs, &home(rest)),
+                Found::File(b"same\n".to_vec(), perm),
+                "~/{rest}"
+            );
+        }
+        assert_eq!(found(fs, &home(".new")), Found::Nothing);
+        assert!(temporaries(fs).is_empty());
+    };
+    let other = Plan::new().link("~/.other", b"other\n");
+    let managed = |content: &[u8]| {
+        Plan::new()
+            .link("~/.other", b"other\n")
+            .link("~/.linked", content)
+            .copy("~/.copied", content, false)
+            .copy("~/.wide", content, false)
+            .copy("~/.secret", content, false)
+            .copy("~/.new", content, false)
+    };
+    converged(apply(&fs, &other).unwrap());
+
+    // Generation 2 adopts them without consent; the way back restores them.
+    converged(apply(&fs, &managed(b"same\n")).unwrap());
+    assert_eq!(found(&fs, &home(".linked")), stable(".linked"));
+    let (_, report) = rollback(&fs, Some(1)).unwrap();
+    assert!(report.warnings.is_empty(), "{report:?}");
+    theirs(&fs);
+
+    // Adopted again, repeated, given new content, then no longer managed:
+    // what stood there first is what returns.
+    let same = managed(b"same\n");
+    converged(apply(&fs, &same).unwrap());
+    assert!(matches!(apply(&fs, &same).unwrap(), Applied::Unchanged(_)));
+    converged(apply(&fs, &managed(b"new\n")).unwrap());
+    let report = converged(apply(&fs, &other).unwrap());
+    assert!(report.warnings.is_empty(), "{report:?}");
+    theirs(&fs);
+}
+
 /// A `chmod` that changes the private bit of a managed copy is an edit: when
 /// the source changed too, the apply is refused and nothing moves; with
 /// `--take-over` the new content lands with the user's bits, and what the

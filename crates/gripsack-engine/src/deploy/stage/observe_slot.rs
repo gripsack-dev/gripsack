@@ -14,7 +14,7 @@ use super::decide::{admission, inside, place, private_bit, seen};
 use super::plan::CopyAliases;
 use crate::port::{Fs, ObjectKind};
 use crate::progress::Task;
-use gripsack_kernel::deploy::{self as kernel, Action, Entry, Live};
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
 use std::io;
 use std::path::Path;
 
@@ -95,10 +95,7 @@ impl<F: Fs, S> Observing<'_, F, S> {
                     found.captures.push(request);
                 }
                 Live::Node { .. } if consented => {
-                    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
-                        return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
-                    };
-                    let kept = take(fs, self.caps.state.home(), &dir, &place, bits, &live)?;
+                    let kept = self.keep(dirs, &place, bits, &live)?;
                     if let Some((private, preimage)) =
                         admission(&slot, false, &live, true, &self.aliases)
                     {
@@ -124,6 +121,8 @@ impl<F: Fs, S> Observing<'_, F, S> {
                     });
                 }
             }
+        } else if kernel::keeps(from_entry.as_ref(), &live, &action) {
+            entry.displaced = Some(self.keep(dirs, &place, bits, &live)?);
         }
         slot.displaced = entry.displaced.map(|kept| Displaced {
             object: generation::sha(&kept.object),
@@ -132,6 +131,21 @@ impl<F: Fs, S> Observing<'_, F, S> {
         found.actions.push(action);
         found.slots.push(slot);
         Ok(())
+    }
+
+    /// Store what stands at `place`: what the entry records as displaced.
+    fn keep(
+        &self,
+        dirs: &Directories<F::Dir>,
+        place: &Place,
+        bits: Bits,
+        live: &Live,
+    ) -> Result<Kept, DeployError> {
+        let fs = self.caps.fs;
+        let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
+            return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
+        };
+        take(fs, self.caps.state.home(), &dir, place, bits, live)
     }
 
     /// The consented takeover of a directory: its private archive, made now.

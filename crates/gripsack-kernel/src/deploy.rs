@@ -2,8 +2,8 @@
 //!
 //! The generation manifest and the decision for one destination: what a file
 //! is (`identical`, `exactly`), what may be written where (`decide`), what may
-//! be discarded (`known`), what a path keeps of what it displaced (`carry`,
-//! `dropped`), the bits a copy is written with (`landing`, `written`), the
+//! be discarded (`known`), what a path keeps of what it displaced (`keeps`,
+//! `carry`, `dropped`), the bits a copy is written with (`landing`, `written`), the
 //! order of the work (`worklist`) and the root an object is stored under
 //! (`area`). Nothing here touches the filesystem: the engine observes a
 //! destination as a [`Live`] and performs what `converge` commands.
@@ -11,7 +11,9 @@
 //! Proved (proofs/Kernel/Deploy.lean): `decide` writes only into absence or
 //! over an object that is `own`, `same` or exactly what `to` displaced
 //! (`DEP-1`), and decides Nothing on its own result (`DEP-2`); `carry` keeps
-//! `displaced` exactly while the path is in both manifests (`DEP-4`); the work
+//! `displaced` exactly while the path is in both manifests (`DEP-4`); a file
+//! adopted for its equal bytes is recorded, and what is recorded comes back
+//! exactly (`DEP-59`); the work
 //! list is `from ∪ to`, each destination once (`DEP-5`), what only `from` has
 //! first (`DEP-11`); `landing` never adds a read or a write bit and `written`
 //! has the entry's two bits (`DEP-9`); the private bit is identity and the
@@ -416,6 +418,28 @@ pub fn dropped(from: Option<&Entry>, to: Option<&Entry>) -> Option<Kept> {
             None => None,
         },
         None => None,
+    }
+}
+
+/// claim: DEP-59
+/// Stage records what stands at a destination `from` does not manage, when
+/// the switch goes ahead over it without consent: its bytes are the entry's,
+/// and it was there before Gripsack all the same. With consent `action` is
+/// Drift first, and stage records what was taken over.
+pub fn keeps(from: Option<&Entry>, live: &Live, action: &Action) -> bool {
+    match live {
+        Live::Node { .. } => match from {
+            Some(_) => false,
+            None => match action {
+                Action::Nothing | Action::Install => true,
+                Action::Displace
+                | Action::Remove
+                | Action::Restore(_)
+                | Action::Unrestored(_)
+                | Action::Drift => false,
+            },
+        },
+        Live::Absent | Live::Stable | Live::Span { .. } | Live::Other => false,
     }
 }
 

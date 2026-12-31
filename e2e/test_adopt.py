@@ -2,6 +2,9 @@
 import hashlib
 import os
 from pathlib import Path
+
+import pytest
+
 from conftest import grip
 
 
@@ -86,6 +89,34 @@ def test_adopt_directory_and_apply_without_takeover(sandbox):
     again = grip("adopt", str(helix), cwd=sandbox)
     assert again.returncode == 0, again.stderr
     assert "Unchanged 20 destinations already met" in again.stderr
+
+
+# claim: DEP-59
+@pytest.mark.parametrize("copy", [False, True], ids=["link", "copy"])
+def test_adopted_file_returns_on_rollback(sandbox, copy):
+    """#921: adopt, apply, rollback leaves the home as it was, mode included."""
+    dot = sandbox / "dotfiles"
+    dot.mkdir()
+    assert grip("init", "--home", cwd=dot).returncode == 0
+    (dot / "gripsack.toml").write_text("[tools]\n\n[files]\n")
+    (dot / "home").mkdir(exist_ok=True)
+    (dot / "home/.other").write_text("other\n")
+    first = grip("apply", cwd=sandbox)
+    assert first.returncode == 0, first.stderr
+
+    mine = sandbox / ".mine"
+    mine.write_text("precious\n")
+    os.chmod(mine, 0o640)
+    before = snapshot_tree(sandbox)[".mine"]
+    adopted = grip("adopt", *(["--copy"] if copy else []), str(mine), cwd=sandbox)
+    assert adopted.returncode == 0, adopted.stderr
+    applied = grip("apply", cwd=sandbox)
+    assert applied.returncode == 0, applied.stderr
+    assert mine.is_symlink() != copy
+
+    back = grip("rollback", cwd=sandbox)
+    assert back.returncode == 0, back.stderr
+    assert snapshot_tree(sandbox)[".mine"] == before
 
 
 # claim: ADOPT-5
