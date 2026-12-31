@@ -218,7 +218,7 @@ fn update(fs: &MemFs, net: &MemNet, spawn: &MemSpawn, request: &Request) -> Resu
     };
     self_update(
         &ports,
-        |_| MemLocks::new(),
+        &MemLocks::new(),
         Path::new("/opt/bin/grip"),
         &version("1.0.0"),
         request,

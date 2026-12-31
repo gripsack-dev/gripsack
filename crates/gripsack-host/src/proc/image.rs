@@ -6,8 +6,8 @@
 #[cfg(target_os = "linux")]
 mod seal;
 use super::Sha256Digest;
-use crate::authority::{Processes, Root};
-use rustix::fs::{FileType, Mode, OFlags};
+use crate::authority::{Processes, ReadRoot};
+use rustix::fs::{FileType, Mode};
 use sha2::{Digest, Sha256};
 #[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -33,10 +33,7 @@ impl Image {
         expected: Option<Sha256Digest>,
         deadline: std::time::Instant,
     ) -> io::Result<Self> {
-        let mut input =
-            processes
-                .root
-                .open(source, OFlags::RDONLY | OFlags::NOFOLLOW, Mode::empty())?;
+        let mut input = processes.root.pin(source)?;
         let metadata = rustix::fs::fstat(&input)?;
         if !FileType::from_raw_mode(metadata.st_mode).is_file() || metadata.st_mode & 0o111 == 0 {
             return Err(io::Error::new(
@@ -149,7 +146,7 @@ impl Image {
 }
 
 /// An absolute path, without symbolic links.
-fn absolute(root: &Root, path: &Path) -> io::Result<PathBuf> {
+fn absolute(root: &ReadRoot, path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

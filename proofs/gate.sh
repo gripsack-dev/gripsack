@@ -4,7 +4,7 @@
 # and single-session in-Lean Tauten.Calibrate calibration (in Audit.lean).
 #
 # Invoked by `cargo-tauten proofs` inside `proofs/Dockerfile`
-# (`ghcr.io/tauten-dev/tauten-lean:v2.3.0`).
+# (`ghcr.io/tauten-dev/tauten-lean:v2.11.0`).
 #   proofs/gate.sh [--update]
 set -euo pipefail
 
@@ -13,24 +13,13 @@ UPDATE="${1:-}"
 started="$(date +%s)"
 stamp() { echo "[$(( $(date +%s) - started ))s] $*"; }
 
-stamp "split self-test"
-python3 proofs/split.py --self-test
-
 stamp "extract: charon $(charon version) / aeneas $(aeneas -version)"
-rm -rf /tmp/gate-extract
-sh proofs/extract.sh crates/gripsack-kernel /tmp/gate-extract
-
 if [[ "$UPDATE" == "--update" ]]; then
-    rm -rf proofs/Extracted
-    cp -a /tmp/gate-extract proofs/Extracted
-    stamp "updated proofs/Extracted"
-else
-    stamp "drift check against proofs/Extracted"
-    if ! diff -ru proofs/Extracted /tmp/gate-extract; then
-        echo "FAIL: proofs/Extracted differs from a fresh translation of crates/gripsack-kernel;" >&2
-        echo "      run 'sh proofs/refresh.sh' and commit the result" >&2
-        exit 1
-    fi
+    cargo-tauten proofs extract
+elif ! cargo-tauten proofs extract --check; then
+    echo "FAIL: proofs/Extracted differs from a fresh translation of crates/gripsack-kernel;" >&2
+    echo "      run 'sh proofs/refresh.sh' and commit the result" >&2
+    exit 1
 fi
 
 stamp "lake build (Extracted, Kernel, Model, Audit + TautenMachine.Calibrate)"

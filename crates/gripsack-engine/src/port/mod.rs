@@ -39,7 +39,7 @@ pub mod token;
 pub use clock::{Clock, MemClock};
 pub use errno::Errno;
 pub use host::{GlibcProbe, Host};
-pub use locks::{Locks, MemGuard, MemLocks};
+pub use locks::{LockDirs, Locks, MemGuard, MemLocks};
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
     MemFs, Mount, Operation, PendingBound, TraceEvent, Violation, explore,
@@ -53,6 +53,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use tauten::cap::EntryName;
 
 /// The fault-boundary vocabulary: one name per kind of effect, in which
 /// `MemFs` records its trace and the explorer names a cut.
@@ -78,7 +79,7 @@ pub enum Boundary {
 /// neither `.` nor `..` and contains no `/` or NUL. Construction is the
 /// only check; a `Name` can never address another directory.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Name(OsString);
+pub struct Name(EntryName);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidName(pub OsString);
@@ -100,30 +101,34 @@ impl From<InvalidName> for io::Error {
 impl Name {
     pub fn new(name: impl Into<OsString>) -> Result<Self, InvalidName> {
         let name = name.into();
-        let bytes = name.as_encoded_bytes();
-        let valid = !bytes.is_empty()
-            && bytes != b"."
-            && bytes != b".."
-            && !bytes.iter().any(|&b| b == b'/' || b == 0);
-        if valid {
-            Ok(Self(name))
-        } else {
-            Err(InvalidName(name))
-        }
+        EntryName::new(name.clone())
+            .map(Self)
+            .map_err(|_| InvalidName(name))
     }
 
-    pub fn as_os_str(&self) -> &OsStr {
+    /// The name as `tauten::cap` takes it.
+    pub fn as_entry(&self) -> &EntryName {
         &self.0
     }
 
+    pub fn as_os_str(&self) -> &OsStr {
+        self.0.as_os_str()
+    }
+
     pub fn as_path(&self) -> &Path {
-        Path::new(&self.0)
+        Path::new(self.as_os_str())
+    }
+}
+
+impl From<EntryName> for Name {
+    fn from(entry: EntryName) -> Self {
+        Self(entry)
     }
 }
 
 impl fmt::Debug for Name {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Debug::fmt(&self.0, f)
+        fmt::Debug::fmt(self.as_os_str(), f)
     }
 }
 

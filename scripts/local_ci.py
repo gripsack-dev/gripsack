@@ -12,7 +12,7 @@ Nothing here publishes.
     package   release.py prepare: core tarball, Conda helper (pin-checked), installer
     smoke     release.py verify: static binary, embedded SBOM, versions, checksums, helper
               manifest and the installer
-    proofs    compose `proofs` (`ghcr.io/tauten-dev/tauten-lean:v2.3.0`): Charon/Aeneas
+    proofs    compose `proofs` (`ghcr.io/tauten-dev/tauten-lean:v2.11.0`): Charon/Aeneas
               extraction drift check, Lean 4 build, axiom audit, and single-session
               in-Lean `Tauten.Calibrate` via `cargo-tauten proofs` (#853)
     model     compose `model` (D-0014): TLC over models/*.tla; every models/mutants/*.cfg is rejected

@@ -11,7 +11,7 @@
 //! never holds it.
 
 use super::{Client, kind};
-use crate::authority::{Clocks, Root};
+use crate::authority::{Clocks, ReadRoot};
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
 use gripsack_engine::store::Hasher;
@@ -64,7 +64,7 @@ pub struct RealNet {
 
 impl RealNet {
     /// A client with the proxy, the certificates and the tokens of `env`.
-    pub fn from_env(clocks: Clocks, root: &Root, env: &NetEnv) -> Self {
+    pub fn from_env(clocks: Clocks, root: &ReadRoot, env: &NetEnv) -> Self {
         Self {
             client: Client::from_env(clocks, root, env),
         }
@@ -177,7 +177,7 @@ mod tests {
     fn real_net_refuses_what_every_net_refuses() {
         conformance::net_refusals(&RealNet::from_env(
             crate::authority::authority().clocks(),
-            crate::authority::authority().tree(),
+            &crate::authority::authority().system(),
             &NetEnv::default(),
         ));
     }
@@ -276,7 +276,7 @@ mod tests {
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let mut client = Client::from_env(
             crate::authority::authority().clocks(),
-            crate::authority::authority().tree(),
+            &crate::authority::authority().system(),
             &NetEnv::default(),
         );
         client.https_only = false;

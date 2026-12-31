@@ -64,7 +64,7 @@ COPY fuzz ./fuzz
 # (pure-ring effect budgets, inward component boundaries, JoinHandle drops,
 # panicking extern "C" exports) and runs `tests/tauten-planted/` to prove the
 # gate is live. Pinned by immutable GHCR image digest.
-FROM ghcr.io/tauten-dev/tauten-cli:v2.3.0@sha256:c67590c2bb873b3449cd0c52d04a53017b7627b442c61e53421ba0f0ba220e11 AS tauten
+FROM ghcr.io/tauten-dev/tauten-cli:v2.11.0@sha256:b3166400bdc7cc359869c452a83779d47627450d00e804c52bb73a0e675bb1a4 AS tauten
 WORKDIR /app
 COPY scripts/touch_changed.sh /usr/local/bin/touch-changed
 RUN chmod +x /usr/local/bin/touch-changed
@@ -73,15 +73,16 @@ COPY crates ./crates
 COPY fuzz ./fuzz
 COPY tests/tauten-planted ./tests/tauten-planted
 RUN --mount=type=cache,id=gripsack-tauten-cargo-registry,target=/root/.cargo/registry \
-    --mount=type=cache,id=gripsack-tauten-v2-3-target,target=/app/target/tauten-v2-3,sharing=locked \
-    touch-changed --prepare /app/target/tauten-v2-3/.src-hashes \
+    --mount=type=cache,id=gripsack-tauten-v2-11-target,target=/app/target/tauten-v2-11,sharing=locked \
+    touch-changed --prepare /app/target/tauten-v2-11/.src-hashes \
         --trigger Cargo.toml --trigger Cargo.lock --trigger tauten.v2.toml --trigger tauten-persisted.lock \
         -- crates fuzz \
-    && cargo-tauten check --target-dir /app/target/tauten-v2-3 \
-    && touch-changed --commit /app/target/tauten-v2-3/.src-hashes \
+    && cargo-tauten check --target-dir /app/target/tauten-v2-11 \
+    && touch-changed --commit /app/target/tauten-v2-11/.src-hashes \
     && touch /tmp/tauten-ok
-RUN --mount=type=cache,id=gripsack-tauten-planted-v2-3-target,target=/app/target/tauten-planted-v2-3,sharing=locked \
-    sh -c 'cd /app/tests/tauten-planted && touch-changed --prepare /app/target/tauten-planted-v2-3/.src-hashes -- . && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted-v2-3 > /tmp/planted.json || status=$?; touch-changed --commit /app/target/tauten-planted-v2-3/.src-hashes; printf "%s\n" "$status" > /tmp/planted.status'
+RUN --mount=type=cache,id=gripsack-tauten-cargo-registry,target=/root/.cargo/registry \
+    --mount=type=cache,id=gripsack-tauten-planted-v2-11-target,target=/app/target/tauten-planted-v2-11,sharing=locked \
+    sh -c 'cd /app/tests/tauten-planted && touch-changed --prepare /app/target/tauten-planted-v2-11/.src-hashes -- . && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted-v2-11 > /tmp/planted.json || status=$?; touch-changed --commit /app/target/tauten-planted-v2-11/.src-hashes; printf "%s\n" "$status" > /tmp/planted.status'
 
 # Cargo fingerprints local crates by source mtime. The target directories are
 # shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their
@@ -119,15 +120,14 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
     && CARGO_TARGET_DIR=/app/target cargo test --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets \
     && touch-changed --commit /app/target/.src-hashes-conda-test /app/target/.src-hashes-conda-bin
 # CI-only script and spec changes must not invalidate Rust compilation layers.
-# check_architecture.py reads each crate's third-party list from architecture.md
-# and verifies `tauten.v2.toml`.
+# check_architecture.py verifies `tauten.v2.toml` and the Cargo manifests.
 COPY tauten.v2.toml ./
 COPY scripts ./scripts
 COPY docs/spec ./docs/spec
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     python3 scripts/check_architecture.py --self-check --resolved-manifest tools/conda-helper/Cargo.toml
 # The Tauten 2.0 gate is live: `tests/tauten-planted/` plants violations of
-# TAU-E001 (direct + transitive), TAU-M002, TAU-A020 and TAU-U003, and the
+# TAU-E001 (direct + transitive), TAU-M002, TAU-M004, TAU-M005, TAU-A020 and TAU-U003, and the
 # pinned `cargo-tauten` in the `tauten` stage must have reported exactly those.
 RUN python3 scripts/tauten_planted.py --from-result /tmp/tauten/planted.json /tmp/tauten/planted.status
 # Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).

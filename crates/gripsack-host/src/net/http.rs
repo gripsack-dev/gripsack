@@ -24,7 +24,7 @@ pub use kind::HttpFailureKind;
 pub use port::RealNet;
 pub use retry::RetryStopReason;
 
-use crate::authority::{Clocks, Root};
+use crate::authority::{Clocks, ReadRoot};
 use address::{authority, enterprise_host, entry_matches, host_port};
 use gripsack_engine::fetch::bearer::sent;
 use gripsack_engine::port::{Credentials, TokenHost};
@@ -149,7 +149,7 @@ impl Policy {
 }
 
 impl Client {
-    pub fn from_env(clocks: Clocks, root: &Root, env: &crate::net::NetEnv) -> Self {
+    pub fn from_env(clocks: Clocks, root: &ReadRoot, env: &crate::net::NetEnv) -> Self {
         let proxy = PROXY_VARIABLES
             .into_iter()
             .find_map(|name| env.var(name).filter(|url| !url.trim().is_empty()))
@@ -424,7 +424,7 @@ mod tests {
         let through = |pairs: &[(&str, &str)]| {
             Client::from_env(
                 crate::authority::authority().clocks(),
-                crate::authority::authority().tree(),
+                &crate::authority::authority().system(),
                 &env(pairs),
             )
             .proxy
@@ -442,7 +442,7 @@ mod tests {
         }
         let client = Client::from_env(
             crate::authority::authority().clocks(),
-            crate::authority::authority().tree(),
+            &crate::authority::authority().system(),
             &env(&[
                 ("HTTPS_PROXY", "nonsense://proxy.corp.example"),
                 ("NO_PROXY", "direct.corp.example"),

@@ -12,7 +12,7 @@ repository.workspace = true
 [dependencies]
 
 # Read by Charon when the `proofs` gate translates this crate
-# (proofs/extract.sh). Translation starts from the decision modules under
+# (`cargo-tauten proofs extract`). Translation starts from the decision modules under
 # proof and follows what they reach; the production conveniences in
 # `convenience.rs` (Display, FromStr, Ord, Hash, iteration) are never
 # reached, so they stay outside the proved surface.

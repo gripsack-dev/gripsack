@@ -6,7 +6,7 @@
 //! not when the snapshot is taken: `check`, `init`, `--version` and a `lock`
 //! that already answers start nothing (#548).
 
-use crate::authority::{Authority, Processes, Root};
+use crate::authority::{Authority, Processes, ReadRoot};
 use crate::proc::{
     Control, FrameByteLimit, InputByteLimit, Limits, RetainedStderrLimit, StderrByteLimit,
     StdoutByteLimit, StopReason,
@@ -21,11 +21,14 @@ use std::time::Duration;
 /// of the system when it is first needed.
 pub fn host_facts(authority: &Authority) -> Host {
     let mut host = Host::deferred(
-        authority.environment().variables().cloned(),
+        authority
+            .environment()
+            .iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned())),
         Arc::new(authority.processes()),
-        library_directories(authority.tree()),
+        library_directories(&authority.system()),
     );
-    host.running_as_root = authority.superuser();
+    host.running_as_root = authority.identity().effective_uid() == 0;
     host
 }
 
@@ -35,7 +38,7 @@ impl GlibcProbe for Processes {
     }
 }
 
-fn library_directories(root: &Root) -> Vec<PathBuf> {
+fn library_directories(root: &ReadRoot) -> Vec<PathBuf> {
     GNU_LIBRARY_DIRECTORIES
         .iter()
         .map(PathBuf::from)
@@ -89,7 +92,7 @@ fn probe(
     let path = paths
         .into_iter()
         .find(|path| processes.root.is_file(Path::new(path)))?;
-    let mut command = processes.programs.command(path.as_ref());
+    let mut command = processes.command(path.as_ref()).ok()?;
     command.arg(arg).env_clear();
     let limits = Limits {
         timeout: Duration::from_secs(10),

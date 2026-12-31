@@ -22,7 +22,7 @@ use crate::output::Output;
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::lock::driver;
 use gripsack_engine::port::{
-    Clock, Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
+    Clock, Fs, FsRead, Host, LockDirs, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
 };
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
 use gripsack_manifest::diag::{
@@ -96,15 +96,14 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub state: Option<StateLocks<'a, L>>,
     /// Monotonic time for deadlines and optional phase observations.
     pub clock: &'a dyn Clock,
-    /// What `self-update` alone needs: the installed `grip`.
-    pub installation: Installation<'a, S, L>,
 }
 
-/// The running `grip` as a thing to replace.
-pub struct Installation<'a, S, L> {
-    /// The locks of a directory outside the state directory: the
-    /// installation's, where a lock file serializes two `self-update`s.
-    pub locks_at: &'a dyn Fn(&Path) -> L,
+/// The running `grip` as a thing to replace: what `self-update` needs
+/// besides [`Caps`], and no other command.
+pub struct Installation<'a, S, D> {
+    /// The locks of the installation's own directory, where a lock file
+    /// serializes two `self-update`s.
+    pub locks: &'a D,
     /// The running binary, as the system names it; none when it cannot be
     /// told.
     pub exe: Option<&'a Path>,
@@ -126,19 +125,21 @@ struct Told {
 /// Runs the command `cli` names through `caps`, writes what it says to
 /// `out`, and returns the exit status of `grip`. `run` and `shell` do not
 /// return when the command starts: it is then this process.
-pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks, D: LockDirs>(
     cli: Cli,
     caps: &Caps<'_, F, N, P, S, L>,
+    installation: &Installation<'_, S, D>,
     out: &mut Output<'_>,
 ) -> ExitCode {
-    exit::code(status(cli, caps, out))
+    exit::code(status(cli, caps, installation, out))
 }
 
 /// [`dispatch`], with the exit status as a number.
 #[tauten::pure]
-pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks, D: LockDirs>(
     cli: Cli,
     caps: &Caps<'_, F, N, P, S, L>,
+    installation: &Installation<'_, S, D>,
     out: &mut Output<'_>,
 ) -> u8 {
     out.verbose = cli.verbose;
@@ -168,7 +169,7 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let command = match cli.command {
         Command::SelfUpdate(args) => {
             // Its failure is one line and no diagnostic (docs/spec/cli.md).
-            let status = self_update::self_update(args, caps, out);
+            let status = self_update::self_update(args, caps, installation, out);
             out.finish();
             return status;
         }

@@ -9,17 +9,16 @@
 //! `main` holds an [`Authority`] and every adapter works with the narrow part
 //! it was handed.
 
-use rustix::fs::{AtFlags, Mode, OFlags};
-use rustix::io::Errno;
-use std::ffi::{OsStr, OsString};
+use rustix::fs::{Mode, OFlags};
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
-use std::os::fd::OwnedFd;
-use std::os::unix::ffi::OsStringExt as _;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use tauten::cap::{MonotonicClock, WallClock};
+use tauten::cap::{
+    DirStat, Entropy, Environment, Identity, MonotonicClock, ReadDirFd, Subprocess, WallClock,
+    WriteDirFd,
+};
 
 /// Everything `main` was given by the system. Deliberately not `Debug`: the
 /// environment holds tokens.
@@ -27,9 +26,9 @@ use tauten::cap::{MonotonicClock, WallClock};
 pub struct Authority {
     files: Files,
     clocks: Clocks,
-    programs: Programs,
+    programs: Subprocess,
     environment: Environment,
-    superuser: bool,
+    identity: Identity,
 }
 
 impl Authority {
@@ -41,9 +40,10 @@ impl Authority {
                 monotonic: MonotonicClock::system(),
                 wall: WallClock::system(),
             },
-            programs: Programs(|program| Command::new(program)),
-            environment: Environment(std::env::vars_os().collect()),
-            superuser: rustix::process::geteuid().is_root(),
+            // Any program: a workspace names what `grip run` starts.
+            programs: Subprocess::any(),
+            environment: Environment::snapshot(),
+            identity: Identity::system(),
         })
     }
 
@@ -52,9 +52,14 @@ impl Authority {
         &self.files
     }
 
-    /// The root alone, for the files the adapters use themselves.
+    /// The root alone, for the locks.
     pub fn tree(&self) -> &Root {
         &self.files.root
+    }
+
+    /// The root to read, for the system's own files.
+    pub fn system(&self) -> ReadRoot {
+        self.files.root.reader()
     }
 
     pub fn clocks(&self) -> Clocks {
@@ -64,9 +69,9 @@ impl Authority {
     /// What starting and supervising a process takes.
     pub fn processes(&self) -> Processes {
         Processes {
-            root: self.files.root.clone(),
+            root: self.system(),
             clock: self.clocks.monotonic,
-            programs: self.programs,
+            programs: self.programs.clone(),
         }
     }
 
@@ -75,17 +80,18 @@ impl Authority {
         &self.environment
     }
 
-    /// Whether this process runs as root.
-    pub fn superuser(&self) -> bool {
-        self.superuser
+    /// Who this process runs as.
+    pub fn identity(&self) -> Identity {
+        self.identity
     }
 }
 
 /// What the filesystem adapter holds: a directory everything it does is
-/// below.
+/// below, and random bytes for the names it makes up.
 #[derive(Debug, Clone)]
 pub struct Files {
     pub(crate) root: Root,
+    pub(crate) entropy: Entropy,
 }
 
 impl Files {
@@ -94,34 +100,18 @@ impl Files {
     #[tauten::startup]
     pub fn acquire() -> io::Result<Self> {
         Ok(Self {
-            root: Root(Arc::new(rustix::fs::open("/", HANDLE, Mode::empty())?)),
+            root: Root(WriteDirFd::open("/")?),
+            entropy: Entropy::system(),
         })
     }
 
-    /// The same, with the directory `path` as the root.
+    /// The same, with the directory `path` as the root. No part of `path`
+    /// may be a symbolic link.
     pub fn at(&self, path: &Path) -> io::Result<Self> {
-        let root = self.root.open(path, HANDLE, Mode::empty())?;
         Ok(Self {
-            root: Root(Arc::new(root.into())),
+            root: Root(self.root.0.open_dir_rel(below(path)?)?),
+            entropy: self.entropy,
         })
-    }
-}
-
-/// The variables this process was started with. Deliberately not `Debug`:
-/// some are tokens.
-#[derive(Clone)]
-pub struct Environment(Arc<[(OsString, OsString)]>);
-
-impl Environment {
-    pub fn variables(&self) -> impl Iterator<Item = &(OsString, OsString)> {
-        self.0.iter()
-    }
-
-    pub fn var(&self, name: &str) -> Option<&OsStr> {
-        self.0
-            .iter()
-            .find(|(key, _)| key.as_os_str() == name)
-            .map(|(_, value)| value.as_os_str())
     }
 }
 
@@ -133,118 +123,95 @@ pub struct Clocks {
     pub wall: WallClock,
 }
 
-/// The right to name a program to start. Holding none, an adapter can
-/// supervise a command it is given and make none itself.
-#[derive(Debug, Clone, Copy)]
-pub struct Programs(fn(&OsStr) -> Command);
-
-impl Programs {
-    pub(crate) fn command(self, program: &OsStr) -> Command {
-        (self.0)(program)
-    }
-}
-
 /// What the process adapters hold.
 #[derive(Debug, Clone)]
 pub struct Processes {
-    pub(crate) root: Root,
+    pub(crate) root: ReadRoot,
     pub(crate) clock: MonotonicClock,
-    pub(crate) programs: Programs,
+    programs: Subprocess,
 }
 
-/// A handle that looks names up; it is never listed or read itself.
-const HANDLE: OFlags = OFlags::PATH.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
+impl Processes {
+    pub(crate) fn command(&self, program: &OsStr) -> io::Result<Command> {
+        self.programs.command(program).map_err(io::Error::other)
+    }
+}
 
-/// The root directory as a descriptor. Paths are absolute, and symbolic
-/// links in them are followed unless `flags` say otherwise.
+/// `path` as a capability takes it, relative to the root.
+fn below(path: &Path) -> io::Result<&Path> {
+    let below = path
+        .strip_prefix("/")
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "an absolute path is needed"))?;
+    Ok(if below.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        below
+    })
+}
+
+/// The root directory as a descriptor, to read what is below it. Paths are
+/// absolute, and symbolic links in them are followed: the system's own files
+/// are often links.
 #[derive(Debug, Clone)]
-pub struct Root(Arc<OwnedFd>);
+pub struct ReadRoot(ReadDirFd);
 
-impl Root {
-    fn below(path: &Path) -> io::Result<&Path> {
-        let below = path.strip_prefix("/").map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "an absolute path is needed")
-        })?;
-        Ok(if below.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            below
-        })
-    }
-
-    pub(crate) fn open(&self, path: &Path, flags: OFlags, mode: Mode) -> io::Result<File> {
-        let flags = flags | OFlags::CLOEXEC;
-        Ok(rustix::fs::openat(&*self.0, Self::below(path)?, flags, mode)?.into())
-    }
-
-    /// The root itself, opened to be read.
-    pub(crate) fn top(&self) -> io::Result<OwnedFd> {
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-        Ok(rustix::fs::openat(&*self.0, ".", flags, Mode::empty())?)
-    }
-
-    /// Open a file to read it.
+impl ReadRoot {
+    /// Open a regular file.
     pub(crate) fn read(&self, path: &Path) -> io::Result<File> {
-        self.open(path, OFlags::RDONLY, Mode::empty())
+        Ok(self.0.open_file_following(below(path)?)?)
     }
 
-    /// Open a directory, to be read or given a mode.
-    pub(crate) fn directory(&self, path: &Path) -> io::Result<File> {
-        self.open(path, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty())
+    /// Open what `path` names, itself no symbolic link, whatever its kind:
+    /// the caller looks at the descriptor.
+    pub(crate) fn pin(&self, path: &Path) -> io::Result<File> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(rustix::fs::openat(&self.0, below(path)?, flags, Mode::empty())?.into())
+    }
+
+    /// Open a directory as a plain descriptor, for a process to start in.
+    pub(crate) fn pin_directory(&self, path: &Path) -> io::Result<File> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        Ok(rustix::fs::openat(&self.0, below(path)?, flags, Mode::empty())?.into())
+    }
+
+    fn stat(&self, path: &Path) -> io::Result<DirStat> {
+        Ok(self.0.stat_following(below(path)?)?)
     }
 
     pub(crate) fn is_directory(&self, path: &Path) -> bool {
-        Self::below(path).is_ok_and(|below| {
-            rustix::fs::statat(&*self.0, below, AtFlags::empty())
-                .is_ok_and(|stat| rustix::fs::FileType::from_raw_mode(stat.st_mode).is_dir())
-        })
+        self.stat(path).is_ok_and(|stat| stat.is_dir)
     }
 
     pub(crate) fn is_file(&self, path: &Path) -> bool {
-        Self::below(path).is_ok_and(|below| {
-            rustix::fs::statat(&*self.0, below, AtFlags::empty())
-                .is_ok_and(|stat| rustix::fs::FileType::from_raw_mode(stat.st_mode).is_file())
-        })
+        self.stat(path).is_ok_and(|stat| stat.is_file)
     }
 
-    /// The path of what `path` names, without symbolic links. It is the
-    /// kernel's name for the object that was opened, so it is an error when
-    /// that has been removed.
+    /// The path of what `path` names, without symbolic links: an error when
+    /// that was removed or replaced meanwhile.
     pub(crate) fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
-        use std::os::fd::AsRawFd as _;
-        let opened = self.open(path, OFlags::PATH, Mode::empty())?;
-        let link = format!("proc/self/fd/{}", opened.as_raw_fd());
-        let target = rustix::fs::readlinkat(&*self.0, link, Vec::new())?;
-        let target = PathBuf::from(OsString::from_vec(target.into_bytes()));
-        let named = rustix::fs::statat(&*self.0, Self::below(&target)?, AtFlags::SYMLINK_NOFOLLOW)?;
-        let held = rustix::fs::fstat(&opened)?;
-        if (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino) {
-            return Err(Errno::NOENT.into());
-        }
-        Ok(target)
+        Ok(self.0.resolve(below(path)?)?)
+    }
+}
+
+/// The root directory as a descriptor, to change what is below it: for the
+/// filesystem adapter and the locks. Who only reads is given
+/// [`Root::reader`].
+#[derive(Debug, Clone)]
+pub struct Root(pub(crate) WriteDirFd);
+
+impl Root {
+    pub fn reader(&self) -> ReadRoot {
+        ReadRoot(self.0.as_read_dir())
+    }
+
+    pub(crate) fn directory(&self, path: &Path) -> io::Result<WriteDirFd> {
+        Ok(self.0.open_dir_following(below(path)?)?)
     }
 
     /// Make the directory `path` and the missing ones above it. One that
-    /// exists is left as it is.
+    /// exists is left as it is; `..` in `path` is refused.
     pub(crate) fn create_directories(&self, path: &Path, mode: Mode) -> io::Result<()> {
-        let mut made = PathBuf::new();
-        for component in Self::below(path)?.components() {
-            made.push(component);
-            if matches!(component, Component::CurDir) {
-                continue;
-            }
-            match rustix::fs::mkdirat(&*self.0, &made, mode) {
-                Ok(()) | Err(Errno::EXIST) => {}
-                // An ancestor on a read-only mount, or one this user may
-                // not write to, exists all the same.
-                Err(error) => {
-                    if !self.is_directory(&Path::new("/").join(&made)) {
-                        return Err(error.into());
-                    }
-                }
-            }
-        }
-        Ok(())
+        Ok(self.0.create_dir_all(below(path)?, mode.as_raw_mode())?)
     }
 }
 
@@ -262,18 +229,19 @@ mod tests {
     fn the_root_opens_absolute_paths_only_and_makes_missing_directories() {
         let home = tempfile::tempdir().unwrap();
         let root = authority().tree().clone();
+        let reader = root.reader();
         assert_eq!(
-            root.read(Path::new("etc")).unwrap_err().kind(),
+            reader.read(Path::new("etc")).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
-        assert!(root.is_directory(Path::new("/")));
+        assert!(reader.is_directory(Path::new("/")));
         let deep = home.path().join("a/b/c");
-        assert!(!root.is_directory(&deep));
+        assert!(!reader.is_directory(&deep));
         for _ in 0..2 {
             root.create_directories(&deep, Mode::from_raw_mode(0o700))
                 .unwrap();
         }
-        assert!(root.is_directory(&deep));
+        assert!(reader.is_directory(&deep));
         for made in ["a", "a/b", "a/b/c"] {
             let mode = home.path().join(made).metadata().unwrap().permissions();
             assert_eq!(mode.mode() & 0o777, 0o700, "{made}");
@@ -297,15 +265,13 @@ mod tests {
         let files = authority().files().at(&at("held")).unwrap();
         std::fs::rename(at("held"), at("moved")).unwrap();
         std::fs::create_dir(at("held")).unwrap();
-        let top = files.root.top().unwrap();
-        rustix::fs::statat(&top, "file", AtFlags::empty()).unwrap();
-        assert!(files.root.is_file(Path::new("/file")));
+        assert!(files.root.reader().is_file(Path::new("/file")));
     }
 
     #[test]
     fn a_path_resolves_as_canonicalize_does() {
         let home = tempfile::tempdir().unwrap();
-        let root = authority().tree().clone();
+        let root = authority().system();
         let at = |name: &str| home.path().join(name);
         std::fs::create_dir(at("real")).unwrap();
         std::fs::write(at("real/file"), b"x").unwrap();

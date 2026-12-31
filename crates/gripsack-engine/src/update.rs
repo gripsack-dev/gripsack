@@ -15,7 +15,7 @@
 //! it, under a lock on a file in the installation's directory. A release
 //! older than the installed one is never installed.
 
-use crate::port::{Clock, Fs, Launch, Locks, Metadata, Name, Net, Permissions, Spawn};
+use crate::port::{Clock, Fs, Launch, LockDirs, Locks, Metadata, Name, Net, Permissions, Spawn};
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::fmt;
@@ -214,10 +214,10 @@ pub struct Ports<'a, F, N, S, C> {
 
 /// `grip self-update` for the binary at `exe`, a build of `running`. A
 /// binary another tool installed is never replaced: the answer says how to
-/// update it. `locks` gives the locks of a directory, the installation's.
-pub fn self_update<F: Fs, N: Net, S: Spawn, C: Clock, L: Locks>(
+/// update it. `locks` gives the locks of the installation's directory.
+pub fn self_update<F: Fs, N: Net, S: Spawn, C: Clock, D: LockDirs>(
     ports: &Ports<'_, F, N, S, C>,
-    locks: impl FnOnce(&Path) -> L,
+    locks: &D,
     exe: &Path,
     running: &Version,
     request: &Request,
@@ -252,7 +252,7 @@ pub fn self_update<F: Fs, N: Net, S: Spawn, C: Clock, L: Locks>(
         };
         return Ok(Answer { line, newer: true });
     };
-    let locks = locks(installed.parent());
+    let locks = locks.at(installed.parent());
     let lock = installed.lock_name().map_err(|error| error.to_string())?;
     let _held = locks
         .exclusive(&lock)

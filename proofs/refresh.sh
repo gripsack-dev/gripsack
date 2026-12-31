@@ -8,7 +8,7 @@ docker compose --profile proofs build proofs
 fresh="$(mktemp)"
 trap 'rm -f "$fresh"' EXIT
 docker compose --profile proofs run --rm -T --no-deps proofs \
-    sh -c 'sh proofs/extract.sh crates/gripsack-kernel /tmp/fresh >&2 && tar -C /tmp/fresh -cf - .' > "$fresh"
+    sh -c 'cargo-tauten proofs extract --extracted /tmp/fresh >&2 && tar -C /tmp/fresh -cf - .' > "$fresh"
 rm -rf proofs/Extracted
 mkdir -p proofs/Extracted
 tar -C proofs/Extracted -xf "$fresh"

@@ -39,7 +39,7 @@ pub enum Outcome { Done, Difference, HooksFailed }                              
 pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1, 2 or 3
 ```
 
-A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` runs like every command, over `Caps`: the work is the engine's (`update.rs`, every effect through a port), and the binary hands it the clock, the locks of a directory (the installation's), the running binary's path and a `Spawn` bounded for a `--version` probe (#571). It is the one exception to the `Report`: it writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
+A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` runs like every command, over `Caps` and an `Installation` that only it is given: the work is the engine's (`update.rs`, every effect through a port), and the binary hands it the locks of a directory (the installation's), the running binary's path and a `Spawn` bounded for a `--version` probe (#571). It is the one exception to the `Report`: it writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
 
 ## Commands
 

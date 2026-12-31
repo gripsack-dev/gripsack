@@ -18,6 +18,7 @@ use super::Name;
 use super::errno::Errno;
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub trait Locks {
@@ -44,6 +45,16 @@ pub trait Locks {
     ///
     /// The lock cannot be made to survive `exec`; it is then released.
     fn pass_on(&self, guard: Self::Guard) -> io::Result<()>;
+}
+
+/// Where [`Locks`] come from when the directory is known only later:
+/// `self-update` locks beside the binary it replaces.
+pub trait LockDirs {
+    type Locks: Locks;
+
+    /// The locks whose files are in `dir`, an absolute path. Takes no lock
+    /// and makes nothing.
+    fn at(&self, dir: &Path) -> Self::Locks;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -120,6 +131,16 @@ impl MemLocks {
             exclusive,
             passed_on: false,
         })
+    }
+}
+
+/// One set of names for every directory: stricter than the host's, whose
+/// directories share no lock.
+impl LockDirs for MemLocks {
+    type Locks = Self;
+
+    fn at(&self, _dir: &Path) -> Self {
+        self.clone()
     }
 }
 
