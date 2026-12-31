@@ -10,7 +10,10 @@
 //! path only the ledger has is of a switch that never began or is over: it
 //! says nothing. That is why it is only ever read beside a generation.
 
-use super::generation::{Admissions, Displaced, Generation, Mode, Slot, digest};
+mod patches;
+
+use self::patches::Patches;
+use super::generation::{Admissions, Displaced, Generation, Key, Mode, Slot, digest};
 use crate::port::{Fs, FsRead, Name};
 use crate::store::Sha256;
 use gripsack_kernel::crossing::needed;
@@ -41,6 +44,9 @@ pub struct Origins {
     /// file may be another one since. A seed that is not here found a file,
     /// and that file is the user's.
     seeds: BTreeMap<String, Seeded>,
+    /// The keys Gripsack has in the files it patches (`DEP-71`).
+    #[serde(default, skip_serializing_if = "Patches::is_empty")]
+    patches: Patches,
 }
 
 /// A seed as Gripsack wrote it.
@@ -90,6 +96,18 @@ impl Found {
     }
 }
 
+impl Found {
+    /// The path of a patch: the file is the user's, and only its keys have an
+    /// origin.
+    pub(super) fn keys(slot: &Slot) -> Self {
+        Self {
+            destination: slot.destination.clone(),
+            origin: None,
+            seed: None,
+        }
+    }
+}
+
 impl Default for Origins {
     fn default() -> Self {
         Self {
@@ -97,6 +115,7 @@ impl Default for Origins {
             paths: BTreeMap::new(),
             directories: BTreeSet::new(),
             seeds: BTreeMap::new(),
+            patches: Patches::default(),
         }
     }
 }
@@ -175,18 +194,42 @@ impl Origins {
     pub fn joined(&self, mut generation: Generation) -> Generation {
         for slot in &mut generation.slots {
             slot.displaced = self.origin(&slot.destination);
+            self.patches.join(slot);
         }
         generation
     }
 
+    /// What Gripsack has in the files `to` patches, as the generation a repair
+    /// comes from; `None` when that is nothing.
+    pub(super) fn patched(&self, to: &Generation) -> Option<Generation> {
+        let mut from = to.clone();
+        from.slots
+            .retain_mut(|slot| slot.keys.is_some() && self.patches.has(slot));
+        (!from.slots.is_empty()).then_some(from)
+    }
+
+    /// The ledger once the switch is over: each file that was not `left` has
+    /// the keys of its entry in `to`. `None` when that is this one.
+    pub(super) fn settled<'t>(
+        &self,
+        to: impl Iterator<Item = &'t Slot>,
+        left: impl Fn(&str) -> bool,
+    ) -> Option<Self> {
+        let settled = Self {
+            patches: self.patches.settled(to, left),
+            ..self.clone()
+        };
+        (settled != *self).then_some(settled)
+    }
+
     /// `generation` as the one being left: with the origins of now, its seeds
     /// as they were written, and without those that found a file, which
-    /// Gripsack never had.
+    /// Gripsack never had. Of a file it patches it has the keys it wrote.
     pub fn left(&self, generation: Generation) -> Generation {
         let mut generation = self.joined(generation);
         generation.slots.retain_mut(|slot| {
             if slot.mode != Mode::Seed {
-                return true;
+                return self.patches.has(slot);
             }
             let Some(seeded) = self.seeds.get(&slot.destination) else {
                 return false;
@@ -214,12 +257,13 @@ impl Origins {
     }
 
     /// The ledger of the switch from `from`, as [`Origins::left`] gives it,
-    /// to what `to` found: the origins and seeds held for `from` and those of
-    /// `to`, the directories `from` has and those the switch makes.
+    /// to what `to` found: the origins, seeds and keys held for `from` and
+    /// those of `to`, the directories `from` has and those the switch makes.
     pub(super) fn switching(
         &self,
         from: Option<&Generation>,
         to: impl IntoIterator<Item = Found>,
+        coming: BTreeMap<String, Vec<Key>>,
         made: BTreeSet<String>,
     ) -> Self {
         let mut paths: BTreeMap<_, _> = from
@@ -266,6 +310,7 @@ impl Origins {
             paths,
             directories,
             seeds,
+            patches: self.patches.switching(from, coming),
             ..Self::default()
         }
     }

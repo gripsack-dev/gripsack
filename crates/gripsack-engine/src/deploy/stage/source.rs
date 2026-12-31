@@ -173,6 +173,7 @@ pub(super) fn mode(mode: home::Mode) -> Mode {
         home::Mode::Link => Mode::Link,
         home::Mode::Copy => Mode::Copy,
         home::Mode::Block => Mode::Block,
+        home::Mode::Patch => Mode::Patch,
         home::Mode::Seed => Mode::Seed,
         home::Mode::Absent => Mode::Absent,
     }

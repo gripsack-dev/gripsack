@@ -2,7 +2,7 @@
 //!
 //! What the engine lists for the plan, and what it is asked to list.
 
-use crate::model::{FileRule, InputSelector, Manifest, Map, Origin};
+use crate::model::{FileRule, InputSelector, Manifest, Map, Origin, PatchKeys};
 use crate::names::{Glob, RelPath};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -106,6 +106,11 @@ pub fn wanted(m: &Manifest) -> Wanted {
             }
             FileRule::WholeLink { path, .. } => {
                 whole_trees.push(path.clone());
+            }
+            FileRule::Patch { keys, .. } => {
+                if let PatchKeys::File(path) = keys {
+                    trees.push(path.clone());
+                }
             }
             FileRule::Tool { .. } | FileRule::Symlink(_) | FileRule::Absent => {}
         }

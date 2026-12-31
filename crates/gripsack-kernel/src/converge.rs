@@ -12,7 +12,7 @@
 //! - `Record` of what the turn forsakes, before
 //!   anything else is done there.
 //! - `deploy::decide`, then `Create` into absence, `Exchange` over an object,
-//!   `Withdraw`, or `Splice` for a block; a report for Drift and Unrestored.
+//!   `Withdraw`, or `Splice` for a block or keys; a report for Drift and Unrestored.
 //! - What an exchange or a withdraw returns is examined: `Discard` when it is
 //!   `deploy::known`, `Keep` and a report otherwise.
 //!
@@ -75,9 +75,9 @@ pub enum Fill {
 
 /// What a splice does between the markers.
 pub enum Cut {
-    /// `block::upsert` of the entry's content.
+    /// `block::upsert` of the entry's content, or its keys (`patch::wanted`).
     Upsert,
-    /// `block::remove`.
+    /// `block::remove`, or what the keys had before.
     Remove,
 }
 
@@ -400,7 +400,7 @@ fn splice(state: Converge, dest: DestId, cut: Cut) -> (Converge, Command) {
 /// The destination as `to` asks for it.
 fn install(state: Converge, dest: DestId, to: &Entry, live: &Live) -> (Converge, Command) {
     match to.mode {
-        Mode::Block => splice(state, dest, Cut::Upsert),
+        Mode::Block | Mode::Patch => splice(state, dest, Cut::Upsert),
         Mode::Link => put(state, dest, live, Fill::Link),
         Mode::Absent => (set(state, Phase::Taking), Command::Withdraw(dest)),
         Mode::Copy | Mode::Seed => {
@@ -425,7 +425,7 @@ fn occupied(turn: &Turn, live: &Live) -> bool {
         None => false,
         Some(from) => match from.mode {
             Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => false,
-            Mode::Block => !absent(live),
+            Mode::Block | Mode::Patch => !absent(live),
         },
     }
 }
@@ -474,7 +474,7 @@ fn perform(state: Converge, turn: &Turn, action: &Action, live: &Live) -> (Conve
         },
         Action::Remove => match &turn.from {
             Some(from) => match from.mode {
-                Mode::Block => splice(state, turn.dest, Cut::Remove),
+                Mode::Block | Mode::Patch => splice(state, turn.dest, Cut::Remove),
                 Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => {
                     (set(state, Phase::Taking), Command::Withdraw(turn.dest))
                 }

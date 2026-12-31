@@ -64,8 +64,8 @@ fn is_removal(entry: &Entry) -> bool {
         Value::String(_)
         | Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime
+        | Value::Float(_)
+        | Value::Datetime(_)
         | Value::Array(_) => false,
     }
 }

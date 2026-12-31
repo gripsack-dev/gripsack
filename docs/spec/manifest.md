@@ -135,6 +135,17 @@ python  = { conda = "python", bin = [{ py = { run = [{ path = "bin/python3" }, "
 
 `seed` takes the forms of `copy`: the string, for the file under `home/`, or a workspace path, a file or a tree, with `exclude`. `private` is a boolean of `{ copy }` and `{ seed }` only (`E0102` elsewhere, `E0103` for another value). `absent` is `true` and stands alone: another value is `E0103`, another key beside it `E0102`. It has no source; a file under `home/` at that destination is refused as hidden, like under any entry with a source of its own. What each does is in [deploy.md](deploy.md). An entry of an environment replaces the default's for the same destination; `{ remove = true }` takes an entry away and says nothing about the path, where `{ absent = true }` says that nothing is there.
 
+**Some keys of a file** (2.0, #948).
+
+```toml
+[files]
+"~/.config/app/settings.json" = { patch = { theme = "dark", editor = { size = 14 }, "files.exclude" = ["target"] } }
+"~/.config/tool/config" = { patch = { user = { name = "A B" } }, format = "ini" }
+"~/.config/other.toml" = { patch = "patches/other.toml" }
+```
+
+A table is taken apart: each value below it is a key to own, named by its path. Any other value, an array too, is owned whole. A quoted key is one name whatever dots it has, as in TOML: `editor.size` is `size` in `editor`, `"editor.size"` is one key. `patch` as a string is a workspace file in the destination's format whose keys and values are the patch. The format is that of the destination's extension (`.json`, `.jsonc`, `.toml`, `.ini`) or `format = "json"`, `"toml"` or `"ini"`; a name that says none is `E0103`. So are a patch or a table without keys, a value the format cannot write (a date in JSON, an array in INI) and an INI key below a section and a name. The table takes no other key (`E0102`). What it does is in [patch.md](patch.md).
+
 **An external link** (1.1, #613, [RFC](../rfcs/2026-12-05-external-symlink.md)). `{ symlink = "/PATH" }` or `{ symlink = "~/PATH" }` (#942) deploys a link to a path Gripsack does not manage, such as a vendor's program or a script of another checkout:
 
 ```toml
@@ -217,6 +228,7 @@ Fields are private. Nothing outside `names/` can build one from a string, so a f
 | `MAN-19` | `[env]` and `[environments.NAME.env]` accept `{ tool = "NAME" [, path = "GLOB"] }` and non-empty colon-joined lists of strings and tool references, refusing unknown or environment-unreachable tools (`E0121`), empty lists (`E0103`), unknown table keys (`E0102`), and any form of `PATH` without the caller's (`E0123`) | test | `crates/gripsack-manifest/tests/forms.rs::env_tool_values` |
 | `MAN-20` | Every form of a value reads the same in `[env]` and in a hook's `env`; two forms in one table, an empty list, a second caller's value and `{ dest }` outside a hook are refused | test | `crates/gripsack-manifest/tests/forms.rs::one_grammar_of_values` |
 | `MAN-21` | `"seed"`, `{ seed = PATH }` and `{ copy = PATH }` with `private` and `{ absent = true }` lower to their modes and are planned with them, a tree file by file; `private` on another form, a value that is not a boolean, `absent = false` and a key beside `absent` are refused | test | `crates/gripsack-manifest/tests/home.rs::seeds_absence_and_private_copies` |
+| `MAN-22` | `{ patch = { … } }` and `{ patch = PATH }` lower to the keys they name, in the format of the extension or of `format`; a name without a format, no key, a value or a key the format cannot write and any other key are refused | test | `crates/gripsack-manifest/tests/home.rs::a_patch_owns_the_keys_it_names` |
 
 ## Errors
 

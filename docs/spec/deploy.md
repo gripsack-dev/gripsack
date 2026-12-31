@@ -16,7 +16,7 @@ On disk, under `$GRIPSACK_HOME` (the RFC's table is the contract):
 | Path | Holds |
 |---|---|
 | `format` | `1`, `2` or `3`, a line. Written as `1` when the state directory is made, and atomically raised to `3` before the first generation or rollback of 2.0, so that a 1.x `grip`, which would not read `origins`, refuses the directory (D-0132). `2` is what 1.5 to 1.7 wrote for a whole-directory link (D-0116). Every command reads it and refuses any other value with `E0502`. Without the marker, `store`, `generations` or `roots` means incomplete or damaged state (`E0514`); other entries mean earlier state (`E0502`), except that `locks/` and `format.new` may precede initialization. Neither refusal changes the state |
-| `origins` | The ledger of origins: for each managed destination, what stood there before Gripsack had it, as an object of `private/` with all twelve permission bits, or that nothing did; the directories Gripsack made for them; and each seed it wrote, with the object and the private bit it wrote. `0600`, JSON with `format` `1`, replaced whole before `pending` is written. A gc root ([The origin of a path](#the-origin-of-a-path), D-0132) |
+| `origins` | The ledger of origins: for each managed destination, what stood there before Gripsack had it, as an object of `private/` with all twelve permission bits, or that nothing did; the directories Gripsack made for them; each seed it wrote, with the object and the private bit it wrote; and the keys it has in each file it patches ([patch.md](patch.md)). `0600`, JSON with `format` `1`, replaced whole before `pending` is written. A gc root ([The origin of a path](#the-origin-of-a-path), D-0132) |
 | `generations/N/manifest` | Destination → entry, sorted: mode, object, the executable bit, the private bit, and the origin the path had when the generation was written (`displaced`), which a rollback may replace there again without asking; the tools, hooks, environment name, download mirrors and, when it is not `~/.local/bin`, the command directory (`bin`, 1.1; absent in a 1.0 generation and when not set) of the generation (the name is what a later plain `apply` uses, the mirrors are what every fetch on the machine uses, and `same` compares both: [machines.md](machines.md), [store.md](store.md)). Never changes |
 | `generations/N/{home,root,bin,session}/` | Links into the store, derived from the manifest. `home/P` serves the destination `~/P`, `root/P` the absolute destination `/P`, `bin/NAME` a command in `~/.local/bin` |
 | `generations/N/commands/` | Only in a generation with a command directory (1.1, #610): `commands/NAME` for each link of the generation directly in that directory, to what it reaches (a command's program, an entry's source, an external link's target), the view hooks find commands through. Derived from the manifest |
@@ -49,7 +49,7 @@ A block in a user's file is contract too: the lines between `>>> gripsack module
 
 ```rust
 // gripsack-kernel::deploy — destinations and digests are interned
-pub enum Mode { Link, Copy, Block, Seed, Absent }
+pub enum Mode { Link, Copy, Block, Patch, Seed, Absent }
 pub struct Kept { pub object: Digest, pub perm: u16 }                      // what stood at a destination, with all its permission bits
 pub struct Entry { pub mode: Mode, pub object: Digest, pub exec: bool, pub private: bool,
                    pub origin: Option<Kept>,                              // what stood there before Gripsack, from the ledger
@@ -131,6 +131,8 @@ Admission belongs to the switch, not the generation: record the observed object 
 **Absence** (`Absent`) is an entry like any other, whose object is nothing. Its `object` in the manifest is the digest of a fixed text, which no file has and the store does not hold. What is Gripsack's own is withdrawn; anything else is drift until `--take-over`, and is then the origin, which returns with all twelve bits when the entry goes and on a rollback. A directory is captured like under any other entry ([What converge keeps](#what-converge-keeps)). A file that comes back later is drift. No directory is made for it, and none is `needed` by it.
 
 **A private copy** (`private = true`) is `0600`, or `0700` for an executable, from its first write, whatever stood there. Bits for others that a user adds are drift, as on any private copy. First adoption of a file with equal bytes closes it, and the origin keeps its bits. Taking `private` out of the manifest does not open the file: `landing` never widens.
+
+**Some keys of a file** (`Patch`, #948) is decided by the rows of `Block`: a part of a user's file that Gripsack has. Its object is the digest of the format, the keys and their values, which the manifest holds, so the store has nothing for it. How the keys are read and written, and what `Span`, `Absent` and `Node` mean for them, is in [patch.md](patch.md).
 
 ### Commands in another directory (#610)
 

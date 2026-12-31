@@ -5,14 +5,17 @@
 //! what stands there now, and not what stood there the last time.
 
 use super::super::generation::{Admission, Admissions, Displaced, Generation, Mode, Slot};
+use super::super::keys::View;
 use super::super::observe::{Bits, Directories, read_modeless};
 use super::super::origins::{Entering, Found, Origins};
 use super::super::{DeployCaps, DeployError, Layout};
 use super::clear::Crossing;
 use super::decide::{Consent, ledger as held_by, place, seen};
 use super::observe_slot::keep;
+use super::patch::{again, document};
 use crate::port::Fs;
 use gripsack_kernel::deploy::{self as kernel, Action, Entry, Live};
+use std::collections::BTreeMap;
 
 /// The ledger and the consents of the switch from `from` back to `to`.
 ///
@@ -22,7 +25,8 @@ use gripsack_kernel::deploy::{self as kernel, Action, Entry, Live};
 ///
 /// # Errors
 ///
-/// `E0518`; what the port refuses.
+/// `E0518`; `E0519` for a path that comes to or from `patch`; what the port
+/// refuses.
 pub(in crate::deploy) fn reentering<F: Fs, S>(
     caps: &DeployCaps<'_, F, S>,
     layout: &Layout<F::Dir>,
@@ -46,8 +50,22 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
     .clear(from, to)?;
     let mut admissions = Admissions::new();
     let mut found = Vec::new();
+    let mut coming = BTreeMap::new();
     for slot in &to.slots {
         let had = from.and_then(|from| from.slot(&slot.destination));
+        if slot.mode == Mode::Patch {
+            let place = place(slot, caps.home, &layout.path)?;
+            let empty = cleared.is_empty(&slot.destination);
+            let read = document(caps.fs, &dirs, &place, empty)?;
+            if let Some((reading, admitted)) = again(&read, had, slot) {
+                if let Some(admitted) = admitted {
+                    admissions.insert(slot.destination.clone(), admitted);
+                }
+                coming.insert(slot.destination.clone(), reading.coming);
+                found.push(Found::keys(slot));
+            }
+            continue;
+        }
         if had.is_some() && slot.mode != Mode::Seed {
             continue;
         }
@@ -57,7 +75,7 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
         let (live, bits) = if cleared.is_empty(&slot.destination) {
             (Live::Absent, Bits::Kept)
         } else {
-            seen(caps.fs, &dirs, &place, slot)?
+            seen(caps.fs, &dirs, &place, View::entering(None, slot))?
         };
         let entry = Entry {
             origin: None,
@@ -87,7 +105,7 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
         };
         found.extend(Found::of(&slot, had.as_ref(), &held, &action));
     }
-    let switching = origins.switching(from, found, cleared.made);
+    let switching = origins.switching(from, found, coming, cleared.made);
     Ok(Entering {
         origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
         admissions,

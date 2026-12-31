@@ -10,7 +10,7 @@ use crate::names::{Destination, ExternalTarget, Glob, RelPath, ToolName};
 use crate::syntax::{Table, Value};
 use std::collections::BTreeMap;
 
-const FORMS: &str = "write \"link\", \"copy\", \"seed\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ seed = \"PATH\" }`, `{ block = \"PATH\" }`, `{ tool = \"NAME\" }`, `{ symlink = \"/PATH\" }` or `{ absent = true }`";
+const FORMS: &str = "write \"link\", \"copy\", \"seed\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ seed = \"PATH\" }`, `{ block = \"PATH\" }`, `{ patch = { KEY = VALUE } }`, `{ tool = \"NAME\" }`, `{ symlink = \"/PATH\" }` or `{ absent = true }`";
 
 pub(super) fn lower_top(
     l: &mut Lower,
@@ -77,8 +77,8 @@ fn lower_entries(l: &mut Lower, table: Table, place: &str) -> Map<Destination, S
             Value::Table(table) => rule(l, table, &entry.key.value),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 l.wrong_type(
                     &entry.value,
@@ -135,13 +135,15 @@ fn destination(
     Some(destination)
 }
 
-/// `{ link | copy | seed | block = "path", exclude = […] }`, `{ tool = "NAME", path = "glob" }`,
+/// `{ link | copy | seed | block = "path", exclude = […] }`, `{ patch = … }`, `{ tool = "NAME", path = "glob" }`,
 /// `{ symlink = "/PATH" }` or `{ absent = true }`.
 fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> {
-    let mut modes: Vec<_> = ["link", "copy", "seed", "block", "tool", "symlink", "absent"]
-        .iter()
-        .filter_map(|mode| Some((*mode, table.take(mode)?)))
-        .collect();
+    let mut modes: Vec<_> = [
+        "link", "copy", "seed", "block", "patch", "tool", "symlink", "absent",
+    ]
+    .iter()
+    .filter_map(|mode| Some((*mode, table.take(mode)?)))
+    .collect();
     modes.sort_by_key(|(_, entry)| entry.key.span);
     let mut modes = modes.into_iter();
     let (mode, entry) = match (modes.next(), modes.next()) {
@@ -150,7 +152,7 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
             l.report(
                 Diagnostic::new(
                     Code::File(FileCode::WrongType),
-                    format!("the entry of `{destination}` has none of `link`, `copy`, `seed`, `block`, `tool`, `symlink` and `absent`"),
+                    format!("the entry of `{destination}` has none of `link`, `copy`, `seed`, `block`, `patch`, `tool`, `symlink` and `absent`"),
                 )
                 .at(table.span)
                 .help(FORMS),
@@ -171,6 +173,9 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
     };
     if mode == "absent" {
         return absent_rule(l, table, destination, &entry.value);
+    }
+    if mode == "patch" {
+        return super::patch::rule(l, table, destination, entry);
     }
     let text = l.string(entry.value, &format!("`{mode}`"));
     match mode {

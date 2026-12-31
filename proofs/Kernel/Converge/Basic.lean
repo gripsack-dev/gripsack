@@ -211,9 +211,12 @@ theorem occupied_spec (turn : converge.Turn) (l : deploy.Live) :
   | none => simp
   | some f =>
     simp only [Option.some.injEq, exists_eq_left']
-    cases hm : f.mode <;> simp only [reduceCtorEq, false_and, WP.spec_ok, Bool.false_eq_true]
-    step as ⟨ b, hb ⟩
-    cases l <;> simp_all
+    cases hm : f.mode <;>
+      simp only [InFile, reduceCtorEq, or_self, or_true, or_false, true_and, false_and,
+        WP.spec_ok, Bool.false_eq_true]
+    all_goals
+      step as ⟨ b, hb ⟩
+      cases l <;> simp_all
 
 /-- What is still owed a record is what is owed, until the turn has its record. -/
 @[step]

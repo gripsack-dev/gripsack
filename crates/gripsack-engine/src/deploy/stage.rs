@@ -26,6 +26,7 @@ mod destination;
 mod listing;
 mod locate;
 mod observe_slot;
+mod patch;
 mod plan;
 mod plan_hooks;
 mod plan_vars;
@@ -56,6 +57,7 @@ pub(super) use decide::place;
 pub use decide::{Consent, Decided, Drifted, Preview, Reason, RollbackPreview};
 pub use listing::listing;
 pub use locate::there;
+pub(super) use patch::store as store_keys;
 pub use plan::{Planned, PreviewPlan, planned, preview_plan};
 pub(crate) use present::missing_deployable;
 pub use present::{described, missing, present};
@@ -101,7 +103,7 @@ pub enum StageOutcome {
 /// `E0504` for a block whose markers cannot be placed; `E0506` for a
 /// directory or a special file at a destination; `E0507` for a destination
 /// inside the workspace or the state directory; `E0509` when an effect
-/// failed. Nothing outside the state directory has changed.
+/// failed; `E0519` for a file that cannot be patched. Nothing outside the state directory has changed.
 pub fn stage<F: Fs, S>(
     settled: &Settled,
     planned: Planned,
@@ -153,6 +155,7 @@ pub fn stage_observed<F: Fs, S>(
         mut captures,
         admissions,
         entered,
+        coming,
     } = Observing {
         caps,
         state: &state,
@@ -167,7 +170,7 @@ pub fn stage_observed<F: Fs, S>(
         slots,
         ..planned.generation
     };
-    let switching = origins.switching(had.as_ref(), entered, cleared.made);
+    let switching = origins.switching(had.as_ref(), entered, coming, cleared.made);
     let entering = Entering {
         origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
         admissions,

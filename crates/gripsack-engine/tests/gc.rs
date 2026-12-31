@@ -977,6 +977,7 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                     command: true,
                     source: Some(py_p.to_string_lossy().into_owned()),
                     external_target: None,
+                    keys: None,
                 },
                 Slot {
                     destination: "~/.local/bin/tsserver".to_owned(),
@@ -988,6 +989,7 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                     command: true,
                     source: Some(ts_p.to_string_lossy().into_owned()),
                     external_target: None,
+                    keys: None,
                 },
             ],
         };

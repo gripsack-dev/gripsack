@@ -4,7 +4,7 @@
 //! of an engine failure, and what a command without a state directory says.
 
 use crate::commands::state_help;
-use gripsack_engine::deploy::{self, DeployError, InTheWay};
+use gripsack_engine::deploy::{self, DeployError, InTheWay, Unpatched};
 use gripsack_engine::port::Host;
 use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, WorkspaceCode};
@@ -54,6 +54,20 @@ pub(in crate::commands) fn failure(error: &DeployError) -> Report {
             InTheWay::Theirs => "move it aside, or deploy to another path",
             InTheWay::Spelling => "spell both the same, or apply once without either destination",
         },
+        DeployError::Unpatched { why, .. } => match why {
+            Unpatched::Document(_) => {
+                "repair the file, or take the key out of the `patch`; nothing was changed"
+            }
+            Unpatched::NotAFile => {
+                "a patch changes a file where it is: put the file itself there, or move aside what is"
+            }
+            Unpatched::Mode { .. } => {
+                "apply once without the entry, then add it as it is to be: whose the rest of the file is changes with it"
+            }
+        },
+        DeployError::PatchSource { .. } => {
+            "a patch file holds the keys to own and their values, in the format of the file it is for"
+        }
         DeployError::UnsafeWholeTree { .. } => {
             "replace absolute, escaping, dangling, or cyclic symlinks inside the directory with internal relative links, or exclude them with `exclude`"
         }

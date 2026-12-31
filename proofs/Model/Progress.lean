@@ -789,7 +789,7 @@ private theorem act_disc_spec (s : converge.Converge) (turn : converge.Turn) (li
       | some e =>
         simp only
         cases e.mode with
-        | Block =>
+        | Block | Patch =>
           simp only
           step as ⟨ r, hr ⟩
           subst hr

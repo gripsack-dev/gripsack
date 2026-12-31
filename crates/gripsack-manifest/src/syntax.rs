@@ -43,10 +43,10 @@ pub enum Value {
     Integer(Option<i64>),
     /// `true` or `false`.
     Boolean(bool),
-    /// A float; its number is not kept, as no key takes one.
-    Float,
-    /// A TOML date or time; its value is not kept, as no key takes one.
-    Datetime,
+    /// A float, as written.
+    Float(String),
+    /// A TOML date or time, as written.
+    Datetime(String),
     /// An array of values, in the order written.
     Array(Vec<Node>),
     /// A table, inline or written as a header.
@@ -60,8 +60,8 @@ impl Value {
             Value::String(_) => "a string",
             Value::Integer(_) => "an integer",
             Value::Boolean(_) => "a boolean",
-            Value::Float => "a float",
-            Value::Datetime => "a date or time",
+            Value::Float(_) => "a float",
+            Value::Datetime(_) => "a date or time",
             Value::Array(_) => "an array",
             Value::Table(_) => "a table",
         }
@@ -146,8 +146,8 @@ fn node(file: FileId, span: Span, source: &DeValue<'_>) -> Node {
             Value::Integer(i64::from_str_radix(number.as_str(), number.radix()).ok())
         }
         DeValue::Boolean(flag) => Value::Boolean(*flag),
-        DeValue::Float(_) => Value::Float,
-        DeValue::Datetime(_) => Value::Datetime,
+        DeValue::Float(number) => Value::Float(number.as_str().to_owned()),
+        DeValue::Datetime(when) => Value::Datetime(when.to_string()),
         DeValue::Array(items) => Value::Array(
             items
                 .iter()

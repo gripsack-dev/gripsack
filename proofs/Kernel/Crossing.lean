@@ -246,12 +246,12 @@ theorem crosses_spec (path : Slice Std.U8) (dests : Slice (alloc.vec.Vec Std.U8)
 /-- Converge leaves nothing at a path that only `f` has: it removes its own
 object, or nothing is there. A block leaves the file it was in. -/
 def Empties (f : deploy.Entry) (l : deploy.Live) : Prop :=
-  f.mode ≠ .Block ∧ (deploy.decide (some f) none l = ok .Remove ∨
+  ¬ InFile f.mode ∧ (deploy.decide (some f) none l = ok .Remove ∨
     (deploy.decide (some f) none l = ok .Nothing ∧ l = .Absent))
 
 /-- The path gives its origin back. -/
 def Returns (f : deploy.Entry) (l : deploy.Live) : Prop :=
-  f.mode ≠ .Block ∧ ∃ k, deploy.decide (some f) none l = ok (.Restore k)
+  ¬ InFile f.mode ∧ ∃ k, deploy.decide (some f) none l = ok (.Restore k)
 
 set_option maxHeartbeats 400000 in
 /-- claim: DEP-52: a leaving path is clear exactly when converge leaves

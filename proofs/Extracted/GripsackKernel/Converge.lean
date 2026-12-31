@@ -369,6 +369,7 @@ def converge.install
     let perm ← deploy.written «to» o1
     converge.put state dest live (converge.Fill.Node «to».object perm)
   | deploy.Mode.Block => converge.splice state dest converge.Cut.Upsert
+  | deploy.Mode.Patch => converge.splice state dest converge.Cut.Upsert
   | deploy.Mode.Seed =>
     let o ← converge.standing live
     let o1 ← deploy.copy_base «to» o
@@ -389,6 +390,8 @@ def converge.occupied
     | deploy.Mode.Link => ok false
     | deploy.Mode.Copy => ok false
     | deploy.Mode.Block => let b ← deploy.absent live
+                           ok (¬ b)
+    | deploy.Mode.Patch => let b ← deploy.absent live
                            ok (¬ b)
     | deploy.Mode.Seed => ok false
     | deploy.Mode.Absent => ok false
@@ -447,6 +450,8 @@ def converge.perform
         let c ← converge.set state converge.Phase.Taking
         ok (c, converge.Command.Withdraw turn.dest)
       | deploy.Mode.Block =>
+        converge.splice state turn.dest converge.Cut.Remove
+      | deploy.Mode.Patch =>
         converge.splice state turn.dest converge.Cut.Remove
       | deploy.Mode.Seed =>
         let c ← converge.set state converge.Phase.Taking

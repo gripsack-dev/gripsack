@@ -86,7 +86,8 @@ def sources(manifest: dict) -> tuple[list[str], list[str], list[str]]:
                 if rule.get("whole") is True and "link" in rule:
                     dirs.append(rule["link"].rstrip("/"))
                 else:
-                    files.extend(rule[mode] for mode in ("copy", "link", "block", "seed") if mode in rule)
+                    named = (rule.get(mode) for mode in ("copy", "link", "block", "seed", "patch"))
+                    files.extend(source for source in named if isinstance(source, str))
         for hook in layer.get("hooks", {}).values():
             hooks.append(hook if isinstance(hook, str) else hook["run"])
     return files, dirs, hooks

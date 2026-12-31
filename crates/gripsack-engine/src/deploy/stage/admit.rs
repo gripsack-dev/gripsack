@@ -90,7 +90,7 @@ pub(super) fn take<F: Fs>(
 /// Publish an object of one entry, unless the store already holds it: its
 /// digest, from the bytes the planner read, is looked up first, and a held
 /// object is named without staging it again (#650, `STORE-20`).
-fn put<F: Fs>(
+pub(super) fn put<F: Fs>(
     fs: &F,
     home: &Home<F::Dir>,
     publish: &Publish,

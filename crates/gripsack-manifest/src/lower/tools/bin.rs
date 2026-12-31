@@ -32,8 +32,8 @@ pub(super) fn bin(l: &mut Lower, node: Node, owner: &str) -> Option<Vec<Bin>> {
             Value::Table(table) => commands.table(l, table, item.span),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 l.wrong_type(
                     &item,
@@ -130,8 +130,8 @@ impl Commands<'_> {
             }
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 l.wrong_type(
                     &entry.value,

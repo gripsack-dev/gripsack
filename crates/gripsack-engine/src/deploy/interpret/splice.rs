@@ -1,13 +1,14 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! `Splice`: the block of a destination written or removed, and exchanged
-//! into place.
+//! `Splice`: the block or the keys of a destination written or removed, and
+//! exchanged into place.
 
 use super::super::Layout;
 use super::super::generation::Slot;
 use super::super::observe::{self, Bits, block_digest};
-use super::Interpreter;
 use super::files::{publish_new, write_temporary};
+use super::patch::patched;
+use super::{Interpreter, Turn};
 use crate::port::{Fs, Name};
 use crate::store::Sha256;
 use crate::store::tree::Node;
@@ -59,11 +60,58 @@ fn payload<F: Fs>(fs: &F, layout: &Layout<F::Dir>, slot: &Slot) -> io::Result<Ve
     fs.read(&dir, &name)
 }
 
+/// What of a file is Gripsack's, and what this splice makes of it.
+enum Part<'t, 'g> {
+    /// The lines between the markers.
+    Block { style: Style, payload: Vec<u8> },
+    /// No lines, and no markers.
+    Cut,
+    /// Some keys.
+    Keys(&'t Turn<'g>),
+}
+
+impl<'t, 'g> Part<'t, 'g> {
+    fn of<F: Fs>(it: &Interpreter<'_, 'g, F>, turn: &'t Turn<'g>, cut: Cut) -> io::Result<Self> {
+        if turn.slot().is_some_and(|slot| slot.keys.is_some()) {
+            return Ok(Part::Keys(turn));
+        }
+        match (cut, turn.to) {
+            (Cut::Remove, _) => Ok(Part::Cut),
+            (Cut::Upsert, Some(slot)) => Ok(Part::Block {
+                style: style(&turn.place.name),
+                payload: payload(it.fs, it.layout, slot)?,
+            }),
+            (Cut::Upsert, None) => Err(io::Error::new(io::ErrorKind::InvalidData, "no entry")),
+        }
+    }
+
+    /// The file after the splice; `None` when it is not what was observed.
+    fn written(&self, text: Option<&[u8]>, perm: u16) -> io::Result<Option<Vec<u8>>> {
+        match self {
+            Part::Block { style, payload } => block::upsert(
+                text.unwrap_or_default(),
+                observe::OWNER,
+                style,
+                &super::generation::digest(&block_digest(payload)),
+                u32::from(perm),
+                payload,
+            )
+            .map(Some),
+            Part::Cut => {
+                let text = text.unwrap_or_default();
+                block::remove(text, observe::OWNER)
+                    .map(|cut| Some(cut.unwrap_or_else(|| text.to_vec())))
+            }
+            Part::Keys(turn) => return Ok(patched(turn, text)),
+        }
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the block cannot be placed"))
+    }
+}
+
 impl<F: Fs> Interpreter<'_, '_, F> {
     pub(super) fn splice(&self, dest: DestId, cut: Cut) -> io::Result<Event> {
         let turn = self.turn(dest)?;
         let place = turn.place.clone();
-        let to = turn.to;
         let (dir, bits) = match cut {
             Cut::Upsert => self.places.ensure(self.fs, self.turn(dest)?)?,
             Cut::Remove => match self.places.directory(self.fs, turn)? {
@@ -71,26 +119,7 @@ impl<F: Fs> Interpreter<'_, '_, F> {
                 None => return Ok(Event::Missing),
             },
         };
-        let style = style(&place.name);
-        let payload = match (cut, to) {
-            (Cut::Upsert, Some(slot)) => Some(payload(self.fs, self.layout, slot)?),
-            (Cut::Upsert, None) => {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "no entry"));
-            }
-            (Cut::Remove, _) => None,
-        };
-        let upsert = |text: &[u8], perm: u16| -> io::Result<Vec<u8>> {
-            let payload = payload.as_deref().unwrap_or_default();
-            block::upsert(
-                text,
-                observe::OWNER,
-                &style,
-                &super::generation::digest(&block_digest(payload)),
-                u32::from(perm),
-                payload,
-            )
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the block cannot be placed"))
-        };
+        let part = Part::of(self, turn, cut)?;
         let read = match self.fs.open_file_with_metadata(&dir, &place.name) {
             Ok((file, meta)) => Some((self.fs.read_file(&file)?, meta)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -101,7 +130,9 @@ impl<F: Fs> Interpreter<'_, '_, F> {
             return match cut {
                 Cut::Remove => Ok(Event::Missing),
                 Cut::Upsert => {
-                    let bytes = upsert(b"", 0o644)?;
+                    let Some(bytes) = part.written(None, 0o644)? else {
+                        return Ok(Event::Missing);
+                    };
                     write_temporary(self.fs, &dir, &place, &bytes, 0o644)?;
                     publish_new(self.fs, &dir, &place)
                 }
@@ -114,13 +145,9 @@ impl<F: Fs> Interpreter<'_, '_, F> {
             ),
             Bits::Entry { exec, private } => (exec, gripsack_kernel::deploy::bits(exec, private)),
         };
-        let written = match cut {
-            Cut::Upsert => upsert(&text, perm)?,
-            Cut::Remove => block::remove(&text, observe::OWNER)
-                .map_err(|_| {
-                    io::Error::new(io::ErrorKind::InvalidData, "the block cannot be placed")
-                })?
-                .unwrap_or_else(|| text.clone()),
+        let Some(written) = part.written(Some(&text), perm)? else {
+            // It holds what was not there when it was observed.
+            return Ok(Event::Missing);
         };
         let kept = |bytes: &[u8]| Kept {
             object: super::generation::digest(&observe::one(

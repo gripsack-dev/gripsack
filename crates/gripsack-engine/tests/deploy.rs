@@ -2523,6 +2523,7 @@ fn reasons_explain_every_new_generation() {
                 command: false,
                 source: Some("store/bashrc/a".into()),
                 external_target: None,
+                keys: None,
             },
             Slot {
                 destination: "~/.local/bin/rg".into(),
@@ -2534,6 +2535,7 @@ fn reasons_explain_every_new_generation() {
                 command: true,
                 source: Some(format!("/state/store/{}/bin/rg", sha(b"rg-v1"))),
                 external_target: None,
+                keys: None,
             },
         ],
     };

@@ -215,8 +215,8 @@ fn launcher_arg(l: &mut Lower, node: Node, cmd: &str) -> Option<LaunchArg> {
         }
         Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime
+        | Value::Float(_)
+        | Value::Datetime(_)
         | Value::Array(_) => {
             l.wrong_type(
                 &node,

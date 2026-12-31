@@ -46,6 +46,7 @@ pub mod layer_dag;
 pub mod lock;
 pub mod mirror;
 pub mod overlay;
+pub mod patch;
 pub mod prefix;
 pub mod repair;
 pub mod script_notice;

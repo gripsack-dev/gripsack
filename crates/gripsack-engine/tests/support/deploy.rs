@@ -14,6 +14,7 @@ use gripsack_engine::port::{
     Fs, FsRead, Host, MemDir, MemFs, MemLocks, MemSpawn, Name, ObjectKind, Permissions,
 };
 use gripsack_engine::store::{Area, Sha256};
+use gripsack_manifest::document::Format;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -161,6 +162,7 @@ impl Plan {
             command: false,
             source: None,
             external_target: None,
+            keys: None,
         }
     }
 
@@ -264,6 +266,22 @@ impl Plan {
         let object = Sha256::of(b"gripsack-absent\0");
         self.slots
             .push(Self::slot(destination, Mode::Absent, object, false));
+        self
+    }
+
+    /// Some keys of a file: each path with its value as `format` writes it.
+    pub fn patch(mut self, destination: &str, format: Format, keys: &[(&[&str], &str)]) -> Self {
+        let held = keys
+            .iter()
+            .map(|(path, value)| {
+                let path = path.iter().map(|&name| name.to_owned()).collect();
+                (path, (*value).to_owned())
+            })
+            .collect();
+        let keys = generation::Keys::new(format, held);
+        let mut slot = Self::slot(destination, Mode::Patch, keys.object(), false);
+        slot.keys = Some(keys);
+        self.slots.push(slot);
         self
     }
 

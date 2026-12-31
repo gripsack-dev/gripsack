@@ -145,7 +145,7 @@ pub(super) fn capture<F: Fs>(
                         archive: request.archive.copy(&it.layout.path),
                     },
                 )?;
-                live = observe::live(it.fs, dir, place, turn.mode(), bits)?;
+                live = observe::live(it.fs, dir, place, turn.view(), bits)?;
                 phase = P::Retained {
                     settled_or_absent: met_or_absent(&live),
                 };

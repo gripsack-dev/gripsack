@@ -39,7 +39,7 @@ def Installs (d : ids.DestId) (t : deploy.Entry) (live : deploy.Live) (c : conve
   | .Copy | .Seed => ∃ base p, deploy.copy_base t (Standing live) = ok base ∧ deploy.written t base = ok p ∧
       (live = .Absent → c = .Create d (.Node t.object p)) ∧
       (live ≠ .Absent → c = .Exchange d (.Node t.object p))
-  | .Block => c = .Splice d .Upsert
+  | .Block | .Patch => c = .Splice d .Upsert
   | .Absent => c = .Withdraw d
 
 /-- The command is what `decide` says for the turn and the object observed.
@@ -53,8 +53,8 @@ def Decided (turn : converge.Turn) (live : deploy.Live) (c : converge.Command) :
     match a with
     | .Install => ∃ t, turn.to = some t ∧ Installs turn.dest t live c
     | .Displace => ∃ t, turn.to = some t ∧ Installs turn.dest t live c
-    | .Remove => ∃ f, turn.from = some f ∧ (f.mode = .Block → c = .Splice turn.dest .Remove) ∧
-        (f.mode ≠ .Block → c = .Withdraw turn.dest)
+    | .Remove => ∃ f, turn.from = some f ∧ (InFile f.mode → c = .Splice turn.dest .Remove) ∧
+        (¬ InFile f.mode → c = .Withdraw turn.dest)
     | .Restore k => (Occupied turn live → c = .Splice turn.dest .Remove) ∧
         (¬ Occupied turn live →
           (live = .Absent → c = .Create turn.dest (.Node k.object k.perm)) ∧

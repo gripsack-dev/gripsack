@@ -30,6 +30,7 @@ def adopt.is_link_or_copy (mode : deploy.Mode) : Result Bool := do
   | deploy.Mode.Link => ok true
   | deploy.Mode.Copy => ok true
   | deploy.Mode.Block => ok false
+  | deploy.Mode.Patch => ok false
   | deploy.Mode.Seed => ok false
   | deploy.Mode.Absent => ok false
 
@@ -41,7 +42,7 @@ def adopt.want_link (want : adopt.Want) : Result Bool := do
   | adopt.Want.Copy => ok false
 
 /-- [gripsack_kernel::adopt::decide]:
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 82:0-130:1
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 82:0-134:1
     Visibility: public -/
 def adopt.decide
   (planned : Option deploy.Mode) (current : Option deploy.Entry)
@@ -202,6 +203,7 @@ def adopt.decide
       | deploy.Live.Span _ => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
       | deploy.Live.Other => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
     | deploy.Mode.Block => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+    | deploy.Mode.Patch => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
     | deploy.Mode.Seed => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
     | deploy.Mode.Absent => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
 

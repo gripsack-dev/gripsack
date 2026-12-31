@@ -120,6 +120,7 @@ fn collect_details(
                 Some((at.destination.as_str(), workspace.join(path.as_str())))
             }
             gripsack_manifest::home::Content::Absent
+            | gripsack_manifest::home::Content::Patch { .. }
             | gripsack_manifest::home::Content::WholeTree { .. }
             | gripsack_manifest::home::Content::Tool { .. }
             | gripsack_manifest::home::Content::External { .. }

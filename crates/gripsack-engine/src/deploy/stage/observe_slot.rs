@@ -3,7 +3,8 @@
 //! Stage's observation of each destination of the plan: its action, what a
 //! take-over stores, and what stays drifted.
 
-use super::super::generation::{self, Displaced, Generation, Mode, Slot};
+use super::super::generation::{self, Displaced, Generation, Key, Mode, Slot};
+use super::super::keys::View;
 use super::super::observe::{self, Bits, Directories, Place};
 use super::super::origins::{Found, Origins};
 use super::super::retained;
@@ -18,6 +19,7 @@ use crate::port::{Fs, ObjectKind};
 use crate::progress::Task;
 use crate::store::Home;
 use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held, Kept, Live};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
@@ -43,6 +45,8 @@ pub(super) struct Observed {
     pub(super) admissions: generation::Admissions,
     /// What the ledger is told of the destinations the switch has.
     pub(super) entered: Vec<Found>,
+    /// The keys the switch adds to each file it patches.
+    pub(super) coming: BTreeMap<String, Vec<Key>>,
 }
 
 /// Store what stands at `place`: an origin, or what a take-over evicts.
@@ -101,11 +105,14 @@ impl<F: Fs, S> Observing<'_, F, S> {
         let from = self
             .current
             .and_then(|generation| generation.slot(&slot.destination));
+        if slot.mode == Mode::Patch {
+            return self.observe_keys(dirs, (from, slot), &place, found);
+        }
         let from_entry = from.map(Slot::entry);
         let (live, bits) = if self.cleared.is_empty(&slot.destination) {
             (Live::Absent, Bits::Kept)
         } else {
-            seen(fs, dirs, &place, slot)?
+            seen(fs, dirs, &place, View::entering(from, slot))?
         };
         let consented = self.consent.covers(&place, &slot.destination);
         let mut slot = slot.clone();
@@ -147,6 +154,7 @@ impl<F: Fs, S> Observing<'_, F, S> {
                         destination: slot.destination.clone(),
                         path: place.path.clone(),
                         bits_only,
+                        keys: Vec::new(),
                     });
                 }
                 Live::Absent | Live::Stable | Live::Span { .. } => {
@@ -154,6 +162,7 @@ impl<F: Fs, S> Observing<'_, F, S> {
                         destination: slot.destination.clone(),
                         path: place.path.clone(),
                         bits_only: false,
+                        keys: Vec::new(),
                     });
                 }
             }
@@ -234,7 +243,7 @@ impl<F: Fs, S> Observing<'_, F, S> {
                     private: slot.private,
                 };
                 matches!(
-                    observe::live(fs, &dir, place, slot.mode.kernel(), bits)?,
+                    observe::live(fs, &dir, place, View::entering(None, slot), bits)?,
                     Live::Node { object, .. } if object == entry.object
                 )
             }

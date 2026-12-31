@@ -36,6 +36,7 @@ fn entries() -> Vec<Option<Entry>> {
         Mode::Link,
         Mode::Copy,
         Mode::Block,
+        Mode::Patch,
         Mode::Seed,
         Mode::Absent,
     ] {
@@ -95,7 +96,7 @@ fn met(to: &Entry, live: &Live) -> bool {
     match to.mode {
         Mode::Link => matches!(live, Live::Stable),
         Mode::Copy => is(to, live),
-        Mode::Block => matches!(live, Live::Span { digest } if *digest == to.object),
+        Mode::Block | Mode::Patch => matches!(live, Live::Span { digest } if *digest == to.object),
         Mode::Seed => !matches!(live, Live::Absent | Live::Stable),
         Mode::Absent => matches!(live, Live::Absent),
     }
@@ -161,7 +162,7 @@ fn rfc_table() {
     }
     let entries = u32::try_from(entries.len()).expect("entries");
     assert_eq!(cases, entries * entries * 21);
-    assert_eq!(entries, 1 + 5 * 2 * 2 * 7 * 7);
+    assert_eq!(entries, 1 + 6 * 2 * 2 * 7 * 7);
     // With neither entry, nothing is done, whatever stands there.
     for live in &lives {
         assert_eq!(decide(None, None, live), Action::Nothing);

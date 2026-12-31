@@ -105,6 +105,7 @@ impl Code {
         Code::Deploy(DeployCode::ExternalTarget),
         Code::Deploy(DeployCode::DanglingTarget),
         Code::Deploy(DeployCode::InTheWay),
+        Code::Deploy(DeployCode::Unpatched),
         Code::Store(StoreCode::CorruptObject),
         Code::Store(StoreCode::UnreadableManifest),
         Code::Store(StoreCode::UnreadableRoot),
@@ -527,6 +528,8 @@ pub enum DeployCode {
 
     /// `E0518`: something stays where a destination, or a directory above it, has to be.
     InTheWay = 518,
+    /// `E0519`: the file at a destination of `patch` cannot be patched.
+    Unpatched = 519,
 }
 
 impl DeployCode {
@@ -549,7 +552,8 @@ impl DeployCode {
             | DeployCode::NoInterpreter
             | DeployCode::DamagedState
             | DeployCode::ExternalTarget
-            | DeployCode::InTheWay => Severity::Error,
+            | DeployCode::InTheWay
+            | DeployCode::Unpatched => Severity::Error,
         }
     }
 }

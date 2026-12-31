@@ -1,0 +1,4 @@
+[tools]
+
+[files]
+"~/.app.json" = { patch = { theme = "dark", "editor.size" = 14 } }

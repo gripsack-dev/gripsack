@@ -95,9 +95,9 @@ pub fn clears(from: &Entry, live: &Live, spelled: bool, consented: bool, below: 
     } else {
         Clearance::Blocked
     };
-    // The file a block is in stays when the block goes.
+    // The file a block or keys are in stays when they go.
     match from.mode {
-        Mode::Block => return theirs,
+        Mode::Block | Mode::Patch => return theirs,
         Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => {}
     }
     match decide(Some(from), None, live) {

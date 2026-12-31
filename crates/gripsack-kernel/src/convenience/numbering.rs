@@ -184,6 +184,7 @@ unit_debug!(
         Link,
         Copy,
         Block,
+        Patch,
         Seed,
         Absent
     },

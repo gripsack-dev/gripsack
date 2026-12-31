@@ -34,6 +34,9 @@ pub enum Mode {
     Copy,
     /// The lines between Gripsack's markers in a file of the user's.
     Block,
+    /// Some keys of a file whose other keys are a program's (#948). `object`
+    /// is what they are wanted to hold.
+    Patch,
     /// A real file with the object's bytes where nothing is; whatever is
     /// there later is the user's (#947).
     Seed,
@@ -82,7 +85,8 @@ pub enum Live {
         object: Digest,
         perm: u16,
     },
-    /// A regular file holding the marked block, with the content's digest.
+    /// A regular file holding the marked block or the owned keys, with the
+    /// digest of what they hold.
     Span {
         digest: Digest,
     },
@@ -143,7 +147,7 @@ pub struct Manifest {
 pub fn area(mode: Mode) -> Area {
     match mode {
         Mode::Link => Area::Shared,
-        Mode::Copy | Mode::Block | Mode::Seed | Mode::Absent => Area::Private,
+        Mode::Copy | Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent => Area::Private,
     }
 }
 
@@ -291,7 +295,7 @@ pub fn met(to: &Entry, live: &Live) -> bool {
             Live::Absent | Live::Node { .. } | Live::Span { .. } | Live::Other => false,
         },
         Mode::Copy => identical(to, live),
-        Mode::Block => match live {
+        Mode::Block | Mode::Patch => match live {
             Live::Span { digest } => to.object.same(digest),
             Live::Absent | Live::Stable | Live::Node { .. } | Live::Other => false,
         },
@@ -391,7 +395,7 @@ pub fn switch_action(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> A
 fn block(entry: Option<&Entry>) -> bool {
     match entry {
         Some(entry) => match entry.mode {
-            Mode::Block => true,
+            Mode::Block | Mode::Patch => true,
             Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => false,
         },
         None => false,
@@ -492,7 +496,7 @@ pub fn keeps(held: &Held, from: Option<&Entry>, live: &Live, action: &Action) ->
 /// nothing.
 pub fn enters(to: &Entry, held: &Held, action: &Action) -> bool {
     match to.mode {
-        Mode::Link | Mode::Copy | Mode::Block | Mode::Absent => true,
+        Mode::Link | Mode::Copy | Mode::Block | Mode::Patch | Mode::Absent => true,
         Mode::Seed => match held {
             Held::Absent | Held::Node(_) => true,
             Held::Never => match action {
@@ -675,13 +679,15 @@ fn same_mode(a: &Mode, b: &Mode) -> bool {
         (Mode::Link, Mode::Link)
         | (Mode::Copy, Mode::Copy)
         | (Mode::Block, Mode::Block)
+        | (Mode::Patch, Mode::Patch)
         | (Mode::Seed, Mode::Seed)
         | (Mode::Absent, Mode::Absent) => true,
-        (Mode::Link, Mode::Copy | Mode::Block | Mode::Seed | Mode::Absent)
-        | (Mode::Copy, Mode::Link | Mode::Block | Mode::Seed | Mode::Absent)
-        | (Mode::Block, Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent)
-        | (Mode::Seed, Mode::Link | Mode::Copy | Mode::Block | Mode::Absent)
-        | (Mode::Absent, Mode::Link | Mode::Copy | Mode::Block | Mode::Seed) => false,
+        (Mode::Link, Mode::Copy | Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent)
+        | (Mode::Copy, Mode::Link | Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent)
+        | (Mode::Block, Mode::Link | Mode::Copy | Mode::Patch | Mode::Seed | Mode::Absent)
+        | (Mode::Patch, Mode::Link | Mode::Copy | Mode::Block | Mode::Seed | Mode::Absent)
+        | (Mode::Seed, Mode::Link | Mode::Copy | Mode::Block | Mode::Patch | Mode::Absent)
+        | (Mode::Absent, Mode::Link | Mode::Copy | Mode::Block | Mode::Patch | Mode::Seed) => false,
     }
 }
 

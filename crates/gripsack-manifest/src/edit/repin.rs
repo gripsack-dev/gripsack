@@ -133,8 +133,8 @@ pub(super) fn build_repin_edit(
         }
         Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime
+        | Value::Float(_)
+        | Value::Datetime(_)
         | Value::Array(_) => Err(Report::one(uneditable(
             target_header,
             "unexpected tool declaration shape",

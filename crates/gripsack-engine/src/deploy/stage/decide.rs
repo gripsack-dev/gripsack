@@ -4,6 +4,7 @@
 
 use super::super::generation::{self, Admission, Displaced, Mode, Slot};
 use super::super::hooks::DueHook;
+use super::super::keys::View;
 use super::super::observe::{self, Bits, Directories, Place};
 use super::super::origins::Origins;
 use super::plan::CopyAliases;
@@ -92,6 +93,8 @@ pub struct Drifted {
     /// What stands there has the entry's bytes, or its link's target, and
     /// differs only by the executable or the private bit (D-0037).
     pub bits_only: bool,
+    /// The keys of a patch that hold someone else's values.
+    pub keys: Vec<String>,
 }
 
 /// What a destination is decided to need, as `plan` and `status` show it.
@@ -200,12 +203,12 @@ pub(in crate::deploy) fn place(slot: &Slot, home: &Path, state: &Path) -> io::Re
     Place::new(home, state, &slot.destination, &served)
 }
 
-/// The destination observed as `slot` sees it.
+/// The destination observed as `view` sees it.
 pub(super) fn seen<F: Fs>(
     fs: &F,
     dirs: &Directories<F::Dir>,
     place: &Place,
-    slot: &Slot,
+    view: View<'_>,
 ) -> io::Result<(Live, Bits)> {
     let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
         return Ok((Live::Absent, Bits::Kept));
@@ -215,12 +218,9 @@ pub(super) fn seen<F: Fs>(
         &dir,
         &resolved,
         &[&place.name],
-        Some((slot.exec, slot.private)),
+        view.slot().map(|slot| (slot.exec, slot.private)),
     )?;
-    Ok((
-        observe::live(fs, &dir, place, slot.mode.kernel(), bits)?,
-        bits,
-    ))
+    Ok((observe::live(fs, &dir, place, view, bits)?, bits))
 }
 
 pub(super) struct ReadObserved {
@@ -247,7 +247,7 @@ pub(super) fn seen_read<F: FsRead>(
     fs: &F,
     dirs: &Directories<F::Dir>,
     place: &Place,
-    slot: &Slot,
+    view: View<'_>,
 ) -> io::Result<ReadObserved> {
     let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
         return Ok(ReadObserved::ABSENT);
@@ -257,8 +257,7 @@ pub(super) fn seen_read<F: FsRead>(
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         Err(error) => return Err(error),
     };
-    let mode = slot.mode.kernel();
-    let live = observe::live(fs, &dir, place, mode, Bits::Kept)?;
+    let live = observe::live(fs, &dir, place, view, Bits::Kept)?;
     if !observe::suspect(fs, &dir, &[&place.name, &place.temporary])? {
         return Ok(ReadObserved {
             live,
@@ -267,10 +266,10 @@ pub(super) fn seen_read<F: FsRead>(
         });
     }
     let bits = Bits::Entry {
-        exec: slot.exec,
-        private: slot.private,
+        exec: view.slot().is_some_and(|slot| slot.exec),
+        private: view.slot().is_some_and(|slot| slot.private),
     };
-    let modeless = observe::live(fs, &dir, place, mode, bits)?;
+    let modeless = observe::live(fs, &dir, place, view, bits)?;
     Ok(ReadObserved {
         live,
         modeless: Some((modeless, resolved)),

@@ -54,7 +54,7 @@ theorem fits_stands (f : Option deploy.Entry) (l : deploy.Live) (h : Fits f l)
     | Copy =>
       simp only [Fits, Met, hm] at h
       exact Or.inr (Or.inr ⟨e, rfl, Or.inl h⟩)
-    | Block =>
+    | Block | Patch =>
       simp only [Fits, Met, hm] at h
       exact Or.inr (Or.inr ⟨e, rfl, Or.inr h⟩)
     | Seed =>
@@ -98,7 +98,7 @@ theorem installs_fits {d : ids.DestId} {t : deploy.Entry} {live : deploy.Live}
       · have heq := hcr ha; rw [h2] at heq; cases heq
       · have heq := hex ha; rw [h2] at heq; cases heq
         simp [Met, hm, Is, fillLive, hpriv]
-  | Block =>
+  | Block | Patch =>
     simp only [hm] at hi
     rcases hc with h | h <;> rw [h] at hi <;> cases hi
   | Seed =>
@@ -2170,6 +2170,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         · by_contra hne; have := hi.2 hne; cases this
         · rcases hi with ⟨_, _, _, _, _, hex⟩; by_contra hne; have := hex hne; cases this
         · cases hi
+        · cases hi
         · rcases hi with ⟨_, _, _, _, _, hex⟩; by_contra hne; have := hex hne; cases this
         · cases hi
       | Restore k =>
@@ -2179,7 +2180,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         · have := (hdec_a.2 hocc).2 hne; cases this
       | Remove =>
         rcases hdec_a with ⟨f, _, hb, hnb⟩
-        by_cases hfm : f.mode = .Block
+        by_cases hfm : InFile f.mode
         · have := hb hfm; cases this
         · have := hnb hfm; cases this
       | Nothing | Unrestored _ | Drift => cases hdec_a
@@ -2272,7 +2273,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
               rcases hdec_a with ⟨t, ht, _⟩; rw [htt, hte] at ht; cases ht
             | Remove =>
               rcases hdec_a with ⟨f, _, hb, hnb⟩
-              by_cases hfm : f.mode = .Block
+              by_cases hfm : InFile f.mode
               · have := hb hfm; cases this
               · have := hnb hfm; cases this
             | Restore k =>
@@ -2380,6 +2381,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         · have := hi.1 habs; cases this
         · rcases hi with ⟨_, _, _, _, hcr, _⟩; have := hcr habs; cases this
         · cases hi
+        · cases hi
         · rcases hi with ⟨_, _, _, _, hcr, _⟩; have := hcr habs; cases this
         · cases hi
       | Restore k =>
@@ -2388,7 +2390,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         · have := (hdec_a.2 hocc).1 habs; cases this
       | Remove =>
         rcases hdec_a with ⟨f, _, hb, hnb⟩
-        by_cases hfm : f.mode = .Block
+        by_cases hfm : InFile f.mode
         · have := hb hfm; cases this
         · have := hnb hfm; cases this
       | Nothing | Unrestored _ | Drift => cases hdec_a
@@ -2477,7 +2479,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
               rcases hdec_a with ⟨t, ht, _⟩; rw [htt, hte] at ht; cases ht
             | Remove =>
               rcases hdec_a with ⟨f, _, hb, hnb⟩
-              by_cases hfm : f.mode = .Block
+              by_cases hfm : InFile f.mode
               · have := hb hfm; cases this
               · have := hnb hfm; cases this
             | Restore k =>
@@ -2595,6 +2597,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           by_cases ha : w.home turn.dest = .Absent
           · have := hcr ha; cases this
           · have := hex ha; cases this
+        · cases hi
         · cases hi
         · rcases hi with ⟨_, _, _, _, hcr, hex⟩
           by_cases ha : w.home turn.dest = .Absent
@@ -2729,7 +2732,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         home := upd w.home turn.dest (.Span t.object),
         mine := upd w.mine turn.dest True, focus := some turn.dest }
       have htd_cur : TurnDone w1 turn.dest := by
-        refine ⟨⟨fun _ => by dsimp only [w1]; rw [upd_eq]; change Fits (toEntry w turn.dest) (.Span t.object); rw [hte]; simp [Fits, Met, htm], fun k _ hdisp => ?_⟩, hlim0.symm⟩
+        refine ⟨⟨fun _ => by dsimp only [w1]; rw [upd_eq]; change Fits (toEntry w turn.dest) (.Span t.object); rw [hte]; rcases htm with htm | htm <;> simp [Fits, Met, htm], fun k _ hdisp => ?_⟩, hlim0.symm⟩
         exact Or.inl (origin_carried hinv hte hdisp)
       change DeployInv (some st', w1)
       exact {
@@ -2748,7 +2751,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         oldOrNewHome := fun d' hm => by
           dsimp only [w1] at hm ⊢
           by_cases hdd : d' = turn.dest
-          · subst hdd; simp only [upd_eq]; exact Or.inr (by change Fits (toEntry w turn.dest) (.Span t.object); rw [hte]; simp [Fits, Met, htm])
+          · subst hdd; simp only [upd_eq]; exact Or.inr (by change Fits (toEntry w turn.dest) (.Span t.object); rw [hte]; rcases htm with htm | htm <;> simp [Fits, Met, htm])
           · rw [upd_ne _ hdd] at hm ⊢; exact hinv.oldOrNewHome d' hm
         oldOrNewDisk := hinv.oldOrNewDisk
         nothingLost := hinv.nothingLost
@@ -2807,6 +2810,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             by_cases ha : w.home turn.dest = .Absent
             · have := hcr ha; cases this
             · have := hex ha; cases this
+          · cases hi
           · cases hi
           · rcases hi with ⟨_, _, _, _, hcr, hex⟩
             by_cases ha : w.home turn.dest = .Absent

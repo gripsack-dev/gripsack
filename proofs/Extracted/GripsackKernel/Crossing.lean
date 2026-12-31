@@ -280,6 +280,7 @@ def crossing.clears
       | deploy.Action.Unrestored _ => ok theirs
       | deploy.Action.Drift => ok theirs
     | deploy.Mode.Block => ok theirs
+    | deploy.Mode.Patch => ok theirs
     | deploy.Mode.Seed =>
       let a ← deploy.decide (some «from») none live
       match a with

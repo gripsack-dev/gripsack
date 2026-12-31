@@ -35,6 +35,8 @@ pub enum Mode {
     Whole,
     Copy,
     Block,
+    /// Some keys of a file whose other keys are a program's (2.0, #948).
+    Patch,
     /// Written once, where nothing is (2.0, #947).
     Seed,
     /// Nothing is there (2.0, #947): `object` names no object.
@@ -47,6 +49,7 @@ impl Mode {
             Mode::Link | Mode::Whole => deploy::Mode::Link,
             Mode::Copy => deploy::Mode::Copy,
             Mode::Block => deploy::Mode::Block,
+            Mode::Patch => deploy::Mode::Patch,
             Mode::Seed => deploy::Mode::Seed,
             Mode::Absent => deploy::Mode::Absent,
         }
@@ -57,15 +60,50 @@ impl Mode {
             Mode::Link | Mode::Whole => "link",
             Mode::Copy => "copy",
             Mode::Block => "block",
+            Mode::Patch => "patch",
             Mode::Seed => "seed",
             Mode::Absent => "absent",
         }
+    }
+
+    /// Whether the store has the content: a patch is in the manifest.
+    pub(super) fn stored(self) -> bool {
+        !matches!(self, Mode::Absent | Mode::Patch)
     }
 
     /// Whether this slot is deployed as a public symlink through `current/`.
     pub fn is_link(self) -> bool {
         matches!(self, Mode::Link | Mode::Whole)
     }
+}
+
+/// How the file of a patch is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeyFormat {
+    Json,
+    Toml,
+    Ini,
+}
+
+/// One key of a file that Gripsack has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Key {
+    /// The names from the document's root.
+    pub path: Vec<String>,
+    /// What Gripsack writes, as the format spells it.
+    pub value: String,
+    /// What the key had before Gripsack; nothing when it was not there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub displaced: Option<String>,
+}
+
+/// The keys a patch owns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keys {
+    pub format: KeyFormat,
+    /// Ascending by path.
+    pub values: Vec<Key>,
 }
 
 /// What stood at a destination, with all its permission bits.
@@ -133,7 +171,7 @@ pub struct Slot {
     pub destination: String,
     pub mode: Mode,
     /// What a link resolves to, a copy is written from, or the digest of a
-    /// block's normalized content.
+    /// block's normalized content or of a patch's keys.
     pub object: Sha256,
     pub exec: bool,
     pub private: bool,
@@ -157,12 +195,16 @@ pub struct Slot {
     /// has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_target: Option<String>,
+    /// The keys of a patch (2.0, #948).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Keys>,
 }
 
 impl Slot {
-    /// The object the store holds for it: none where nothing is deployed.
+    /// The object the store holds for it: none where nothing is deployed, or
+    /// only some keys are.
     pub fn content(&self) -> Option<Sha256> {
-        (self.mode != Mode::Absent).then_some(self.object)
+        self.mode.stored().then_some(self.object)
     }
 
     pub fn entry(&self) -> Entry {

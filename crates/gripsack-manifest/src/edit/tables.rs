@@ -73,8 +73,8 @@ pub(super) fn find_named_subtable_syntax<'a>(
                 Value::String(_)
                 | Value::Integer(_)
                 | Value::Boolean(_)
-                | Value::Float
-                | Value::Datetime
+                | Value::Float(_)
+                | Value::Datetime(_)
                 | Value::Array(_) => Ok(None),
             }
         }
@@ -132,8 +132,8 @@ pub(super) fn find_named_subtable_syntax<'a>(
                 Value::String(_)
                 | Value::Integer(_)
                 | Value::Boolean(_)
-                | Value::Float
-                | Value::Datetime
+                | Value::Float(_)
+                | Value::Datetime(_)
                 | Value::Array(_) => Ok(None),
             }
         }
