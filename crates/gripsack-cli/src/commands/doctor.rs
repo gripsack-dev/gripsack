@@ -93,8 +93,8 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
         }
         Finding::MissingSource { generation, path } => Diagnostic::new(
             Code::Deploy(DeployCode::MissingObject),
-            format!("generation {generation} uses a `path:` tool whose source is missing: `{}`", path.display()),
-        ).help("restore the workspace source; a `path:` tool has no store object to re-fetch"),
+            format!("generation {generation} uses an `editable:` tool whose source is missing: `{}`", path.display()),
+        ).help("restore the workspace source; an `editable:` tool has no store object to re-fetch"),
         Finding::Lost {
             destination,
             object,

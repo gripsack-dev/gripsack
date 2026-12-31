@@ -16,17 +16,19 @@ enum Kind {
     Git,
     Url,
     Path,
+    Editable,
 }
 
-const KINDS: [(&str, Kind); 5] = [
+const KINDS: [(&str, Kind); 6] = [
     ("github", Kind::Github),
     ("conda", Kind::Conda),
     ("git", Kind::Git),
     ("url", Kind::Url),
     ("path", Kind::Path),
+    ("editable", Kind::Editable),
 ];
 
-const SOURCES: &str = "`github:`, `conda:`, `git:`, `url:` and `path:`";
+const SOURCES: &str = "`github:`, `conda:`, `git:`, `url:`, `path:` and `editable:`";
 
 impl Kind {
     fn name(self) -> &'static str {
@@ -36,6 +38,7 @@ impl Kind {
             Kind::Git => "git",
             Kind::Url => "url",
             Kind::Path => "path",
+            Kind::Editable => "editable",
         }
     }
 
@@ -44,7 +47,7 @@ impl Kind {
             Kind::Github => Some(VersionKind::Release),
             Kind::Conda => Some(VersionKind::Conda),
             Kind::Git => Some(VersionKind::GitRef),
-            Kind::Url | Kind::Path => None,
+            Kind::Url | Kind::Path | Kind::Editable => None,
         }
     }
 

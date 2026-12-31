@@ -20,7 +20,7 @@ error[E0102]: unknown key `archive_root` in the tool `ripgrep`
 6 | ripgrep = { github = "BurntSushi/ripgrep", archive_root = "single_directory" }
   |                                            ^^^^^^^^^^^^
   |
-  = help: the tool `ripgrep` takes a source (`github`, `conda`, `git`, `url` or `path`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`
+  = help: the tool `ripgrep` takes a source (`github`, `conda`, `git`, `url`, `path` or `editable`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`
 
 error[E0102]: unknown key `packages` in the file
  --> gripsack.toml:8:2

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-When a download is locked, choose how many directories to strip and which files are commands, and for a `github:` tool choose one release asset first. A `url:` tool names its one file, so only the tree rule applies to it; a `git:` or `path:` tool is a working tree and is not inferred at all ([lock.md](lock.md)). The answer is recorded in the lock and never computed again. The rule is small enough to prove, and it refuses instead of guessing: a case it cannot decide gets an `asset` or `bin` line.
+When a download is locked, choose how many directories to strip and which files are commands, and for a `github:` tool choose one release asset first. A `url:` tool names its one file, so only the tree rule applies to it; a `git:`, `path:` or `editable:` tool is a working tree and is not inferred at all ([lock.md](lock.md)). The answer is recorded in the lock and never computed again. The rule is small enough to prove, and it refuses instead of guessing: a case it cannot decide gets an `asset` or `bin` line.
 
 ## Code
 

@@ -1052,7 +1052,7 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
 // claim: GC-14
 #[test]
 fn whole_link_roots_its_tree() {
-    use gripsack_engine::deploy::stage::{WholeEntry, WholeEntryKind};
+    use gripsack_engine::store::directory::{Entry as WholeEntry, Kind as WholeEntryKind};
     use gripsack_engine::store::object;
 
     let fs = world();

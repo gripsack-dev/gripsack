@@ -251,6 +251,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         mirrors,
         hooks,
         home,
+        trees: BTreeMap::new(),
     };
     check::references(l);
     check::launcher_tools(l, &manifest);

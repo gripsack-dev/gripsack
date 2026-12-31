@@ -177,6 +177,14 @@ pub(super) fn planned_text(
             out.say(&text);
         }
     }
+    for tool in plan.map_or(&[][..], |plan| plan.tools.as_slice()) {
+        if let Some(path) = tool.locked.source.live() {
+            out.say(&format!(
+                "  live    {} ({path}; `rollback` does not undo edits)\n",
+                tool.name
+            ));
+        }
+    }
     for hook in &preview.due {
         out.say(&format!(
             "  run hook {} ({})\n",

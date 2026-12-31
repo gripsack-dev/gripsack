@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 const DIRECTORY: Permissions = Permissions::new(0o700);
 const FILE: Permissions = Permissions::new(0o600);
 
-/// Each `path:` tool of `env` with the directory it names in `workspace`,
+/// Each `editable:` tool of `env` with the directory it names in `workspace`,
 /// ascending by tool.
 #[tauten::pure]
 pub(crate) fn working_trees<'e>(
@@ -26,12 +26,13 @@ pub(crate) fn working_trees<'e>(
         .tools
         .iter()
         .filter_map(|tool| match &tool.locked.source {
-            Source::Path(path) => Some((&tool.name, workspace.join(path.as_str()))),
+            Source::Editable(path) => Some((&tool.name, workspace.join(path.as_str()))),
             Source::Github { .. }
             | Source::Conda { .. }
             | Source::Git { .. }
             | Source::Url(_)
-            | Source::UrlParts(_) => None,
+            | Source::UrlParts(_)
+            | Source::Path(_) => None,
         })
         .collect();
     trees.sort();
@@ -39,7 +40,7 @@ pub(crate) fn working_trees<'e>(
 }
 
 /// The name of `env`'s directory: for the workspace too, when the
-/// environment has a `path:` tool.
+/// environment has an `editable:` tool.
 #[tauten::pure]
 pub(super) fn env_digest(env: &ResolvedEnv, trees: &[(&ToolName, PathBuf)]) -> EnvDigest {
     env.digest.with_trees(

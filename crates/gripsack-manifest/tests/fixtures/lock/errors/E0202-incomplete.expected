@@ -25,6 +25,9 @@ error[E0202]: the lock entry of `internal` has no `asset_id`
 error[E0202]: the lock entry of `python` has no `packages`
  --> 48:1..48:8 `[[pin]]`
   = help: remove the `[[pin]]` block of `python`, then run `grip lock`
+error[E0202]: the lock entry of `scripts` has no `tree`
+ --> 58:1..58:8 `[[pin]]`
+  = help: remove the `[[pin]]` block of `scripts`, then run `grip lock`
 error[E0202]: the lock entry of `scripts` says `strip` was inferred and has no `strip`
  --> 64:13..64:20 `"strip"`
   = help: remove the `[[pin]]` block of `scripts`, then run `grip lock`

@@ -84,7 +84,7 @@ impl Activation {
 }
 
 /// Compute the `EnvDigest` naming `envs/DIGEST` for `env` in `workspace`
-/// (including `path:` working-tree directories, D-0070).
+/// (including `editable:` working-tree directories, D-0070).
 pub fn env_digest(env: &ResolvedEnv, workspace: &Path) -> EnvDigest {
     let trees = working_trees(env, workspace);
     env.digest.with_trees(

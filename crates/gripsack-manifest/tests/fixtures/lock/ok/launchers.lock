@@ -3,7 +3,7 @@ version = 2
 
 [[pin]]
 name = "runtime"
-source = "path:tools/runtime"
+source = "editable:tools/runtime"
 spec = "0123456789abcdef"
 
 [pin.linux-x86_64]
@@ -11,7 +11,7 @@ bin = {}
 
 [[pin]]
 name = "server"
-source = "path:tools/server"
+source = "editable:tools/server"
 spec = "fedcba9876543210"
 
 [pin.linux-x86_64]

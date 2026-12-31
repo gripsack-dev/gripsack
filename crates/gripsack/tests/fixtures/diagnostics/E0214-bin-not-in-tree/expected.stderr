@@ -1,7 +1,8 @@
-error[E0214]: `tool`: `bin` names `tool-fmt`, and `vendor/tool` has no file `bin/tool-fmt` or `tool-fmt` or `usr/bin/tool-fmt`
+error[E0214]: `tool`: `bin` names `tool-fmt`, and the tree has no file `bin/tool-fmt` or `tool-fmt` or `usr/bin/tool-fmt`
  --> gripsack.toml:2:8
   |
 2 | tool = { path = "vendor/tool", bin = ["tool", "tool-fmt"] }
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = help: give the program's path in the tree, as in `bin = [{ name = "path/in/tree" }]`
+  = note: the tree's commands: `tool` (`bin/tool`)
+  = help: name one of them, or give a path in the tree, as in `bin = [{ name = "path/in/tree" }]`

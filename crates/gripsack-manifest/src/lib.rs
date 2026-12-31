@@ -14,6 +14,7 @@ mod lower;
 pub mod model;
 pub mod names;
 pub mod resolve;
+pub mod snapshot;
 pub mod spec;
 pub mod syntax;
 mod value;

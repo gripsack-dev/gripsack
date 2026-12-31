@@ -8,6 +8,7 @@
 use crate::layers;
 use crate::model::{Bin, Declaration, LaunchSpec, Libc, Manifest, Source, ValueAtom};
 use crate::names::{CommandName, Invalid, hex};
+use crate::snapshot;
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -85,6 +86,7 @@ pub fn digest(m: &Manifest, declaration: &Declaration<'_>) -> SpecDigest {
         Source::Git { url } => frame.field(3, url.as_str()),
         Source::Url(url) => frame.field(4, url.as_str()),
         Source::Path(path) => frame.field(5, path.as_str()),
+        Source::Editable(path) => frame.field(8, path.as_str()),
         // The pairs in ascending order of path (the map's own order), so
         // the order of the table does not enter.
         Source::UrlParts(parts) => {
@@ -153,10 +155,20 @@ pub fn digest(m: &Manifest, declaration: &Declaration<'_>) -> SpecDigest {
         | Source::Git { .. }
         | Source::Url(_)
         | Source::UrlParts(_)
-        | Source::Path(_) => {
+        | Source::Path(_)
+        | Source::Editable(_) => {
             frame.absent();
             frame.absent();
         }
+    }
+
+    // The directory of a `path:` tool is the workspace's own, so what it holds
+    // is declared too, once it was looked at ([`snapshot::seen`]).
+    if let Source::Path(path) = &tool.source
+        && let Some(tree) = snapshot::tree(m, path)
+    {
+        frame.count(9, 1);
+        frame.optional(tree.map(|tree| tree.to_string()).as_deref());
     }
 
     // Append the canonical launcher section ONLY when the tool declares

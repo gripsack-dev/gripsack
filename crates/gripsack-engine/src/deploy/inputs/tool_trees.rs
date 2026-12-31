@@ -24,7 +24,7 @@ struct ToolEntry {
     exec: bool,
 }
 
-/// Caches live `path:` tool tree digests and walked tool entry lists across hooks.
+/// Caches live `editable:` tool tree digests and walked tool entry lists across hooks.
 #[derive(Debug, Default)]
 pub struct ToolCache {
     tree_digests: BTreeMap<ToolName, Sha256>,
@@ -36,7 +36,7 @@ pub struct ToolCache {
 pub struct ResolvedToolRef {
     /// Absolute host path projected into `hook.env` or `hook.program`.
     pub host_path: PathBuf,
-    /// Host-independent tree digest of the tool (store digest, or live workspace tree digest for `path:` tools).
+    /// Host-independent tree digest of the tool (store digest, or live workspace tree digest for `editable:` tools).
     pub tree_digest: Sha256,
     /// Relative path inside the tool (`""` for the whole tree).
     pub rel_path: String,
@@ -55,12 +55,13 @@ impl ToolCache {
             return Ok(state.join("store").join(tree.to_string()));
         }
         match &tool.locked.source {
-            Source::Path(path) => Ok(workspace.join(path.as_str())),
+            Source::Editable(path) => Ok(workspace.join(path.as_str())),
             Source::Github { .. }
             | Source::Conda { .. }
             | Source::Git { .. }
             | Source::Url(_)
-            | Source::UrlParts(_) => Err(io::Error::new(
+            | Source::UrlParts(_)
+            | Source::Path(_) => Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 format!("tool `{}` has no tree", tool.name),
             )),
@@ -68,7 +69,7 @@ impl ToolCache {
     }
 
     /// Host-independent tree digest of `tool`: its store tree digest, or for a
-    /// `path:` tool the confined live workspace tree digest.
+    /// `editable:` tool the confined live workspace tree digest.
     pub fn tree_digest<F: FsRead>(
         &mut self,
         fs: &F,

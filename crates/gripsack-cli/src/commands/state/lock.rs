@@ -8,6 +8,7 @@ use gripsack_engine::lock::driver::{self, Loaded, Request};
 use gripsack_kernel::lock::Action;
 use gripsack_manifest::diag::Report;
 use gripsack_manifest::lock::{LockedTool, Trust};
+use gripsack_manifest::model::Source;
 use gripsack_manifest::names::ToolName;
 
 pub(super) fn lock_action_word(action: &Action) -> &'static str {
@@ -45,6 +46,7 @@ pub(super) struct Pin {
     name: ToolName,
     version: String,
     trust: Option<Trust>,
+    source: Source,
 }
 
 pub(super) fn pins(loaded: Option<&Result<Loaded, Report>>) -> Vec<Pin> {
@@ -55,6 +57,7 @@ pub(super) fn pins(loaded: Option<&Result<Loaded, Report>>) -> Vec<Pin> {
         name: tool.name.clone(),
         version: tool.version.clone(),
         trust: tool.trust,
+        source: tool.source.clone(),
     };
     loaded.lock.tools.iter().map(pin).collect()
 }
@@ -83,14 +86,30 @@ pub(super) fn trust_line(pins: &[Pin]) -> Option<String> {
     Some(format!("Trust: {}{named}", counts.join(", ")))
 }
 
+/// The tools that are live directories of the workspace.
+#[tauten::pure]
+pub(super) fn live_line(pins: &[Pin]) -> Option<String> {
+    let live: Vec<String> = pins
+        .iter()
+        .filter_map(|pin| Some(format!("`{}` ({})", pin.name, pin.source.live()?)))
+        .collect();
+    (!live.is_empty()).then(|| {
+        format!(
+            "Live: {}: edits take effect at once, and `rollback` does not undo them",
+            live.join(", ")
+        )
+    })
+}
+
 #[tauten::pure]
 pub(super) fn pin_json(pin: &Pin) -> String {
     let nullable = |text: Option<&str>| text.map_or_else(|| "null".to_owned(), render::quoted);
     format!(
-        "{{\"name\":{},\"version\":{},\"trust_grade\":{}}}",
+        "{{\"name\":{},\"version\":{},\"trust_grade\":{},\"purity\":{}}}",
         render::quoted(pin.name.as_str()),
         nullable((!pin.version.is_empty()).then_some(pin.version.as_str())),
         nullable(pin.trust.map(Trust::as_str)),
+        render::quoted(pin.source.purity().word()),
     )
 }
 

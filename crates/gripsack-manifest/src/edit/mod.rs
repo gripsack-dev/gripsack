@@ -8,7 +8,7 @@
 use crate::model::Tool;
 use crate::names::ToolName;
 
-const SPEC_HELP: &str = "write `KIND:LOCATION[@VERSION]` or `OWNER/REPO[@VERSION]`; KIND is `github`, `conda`, `git`, `url` or `path`";
+const SPEC_HELP: &str = "write `KIND:LOCATION[@VERSION]` or `OWNER/REPO[@VERSION]`; KIND is `github`, `conda`, `git`, `url`, `path` or `editable`";
 
 /// A validated tool specification from the command line (`grip add`).
 #[derive(Debug, Clone, PartialEq, Eq)]

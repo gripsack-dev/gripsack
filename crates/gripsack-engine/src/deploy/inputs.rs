@@ -9,8 +9,8 @@
 //!   `.git`, the state directory, and directory symlinks are never entered;
 //!   matched symlinks, special files, non-UTF-8 names, and mid-read changes are
 //!   refused (`E0509`).
-//! - Live `path:` tool tree digests and entry listings are cached across hooks
-//!   (`ToolCache`), so editing files inside a `path:` tool always invalidates
+//! - Live `editable:` tool tree digests and entry listings are cached across hooks
+//!   (`ToolCache`), so editing files inside an `editable:` tool always invalidates
 //!   dependent hooks without leaking host paths into any digest.
 //! - Every hook input across all nine closed `InputKind` namespaces lowers into
 //!   canonical `AtomDigest`s via `kernel::inputs::canonicalize`, then folds into

@@ -1139,13 +1139,16 @@ fn a_git_tool_is_pinned_to_its_commit_and_a_path_tool_to_its_commands() {
     let tree = Sha256::from_bytes(*repo.platform.tree.unwrap().as_bytes());
     assert_eq!(world.stored(&format!("{tree}/bin/hello")), Some(0o555));
     assert_eq!(world.stored(&format!("{tree}/.git/HEAD")), None);
-    assert_eq!(support::objects(&world.fs), [tree.to_string()]);
-    assert!(support::staged(&world.fs).is_empty());
 
-    // A working tree of the workspace: its commands and nothing else.
+    // A directory of the workspace: its commands, and its tree in the store.
     let scripts = &lock.tools[1];
     assert_eq!(scripts.version, "");
-    assert_eq!(scripts.platform.tree, None);
+    let taken = Sha256::from_bytes(*scripts.platform.tree.unwrap().as_bytes());
+    assert_eq!(world.stored(&format!("{taken}/hello")), Some(0o555));
+    let mut held = [tree.to_string(), taken.to_string()];
+    held.sort();
+    assert_eq!(support::objects(&world.fs), held);
+    assert!(support::staged(&world.fs).is_empty());
     let bin: Vec<(&str, &str)> = scripts
         .platform
         .bin
@@ -1742,4 +1745,96 @@ fn only_the_tools_in_use_have_to_run_on_this_machine() {
     assert_eq!(codes(&report), [Code::Lock(LockCode::AssetCannotRun)]);
     assert!(report.diagnostics()[0].message.contains("libdesktop.so.1"));
     assert_eq!(world.lock().unwrap(), locked);
+}
+
+// claim: LOCK-31
+#[test]
+fn an_edited_path_tool_is_a_changed_declaration_and_an_editable_one_is_not() {
+    let world = World::new(
+        "[tools]\ntaken = { path = \"taken\", bin = [\"hello\"] }\nlive = { editable = \"live\", bin = [\"hi\"] }\n",
+    );
+    file(&world.fs, "/ws/taken/bin/hello", b"one\n", 0o755);
+    file(&world.fs, "/ws/live/bin/hi", b"one\n", 0o755);
+    world.lock_with(&MemNet::new()).unwrap();
+    let pins = |world: &World| read(&world.lock().unwrap()).tools;
+    let tree = |world: &World| {
+        let taken = pins(world)
+            .into_iter()
+            .find(|tool| tool.name.as_str() == "taken")
+            .unwrap();
+        assert_eq!(taken.trust, None);
+        taken.platform.tree.unwrap().to_string()
+    };
+    let first = tree(&world);
+    assert_eq!(support::objects(&world.fs), std::slice::from_ref(&first));
+    let live = pins(&world)
+        .into_iter()
+        .find(|tool| tool.name.as_str() == "live")
+        .unwrap();
+    assert_eq!(live.platform.tree, None);
+
+    // What a live directory holds is not declared.
+    file(&world.fs, "/ws/live/bin/hi", b"two\n", 0o755);
+    assert!(world.check().unwrap());
+
+    // What a `path:` directory holds is: bytes, the executable bit, a name.
+    file(&world.fs, "/ws/taken/bin/hello", b"two\n", 0o755);
+    assert!(!world.check().unwrap());
+    let locked = world.lock().unwrap();
+    let refused = world.ensure(
+        &MemNet::new(),
+        &host(Some((2, 39))),
+        &Request::Complete,
+        Mode::Locked,
+    );
+    assert_eq!(
+        codes(&refused.unwrap_err()),
+        [Code::Lock(LockCode::LockNotSettled)]
+    );
+    assert_eq!(world.lock().unwrap(), locked);
+    world.lock_with(&MemNet::new()).unwrap();
+    let second = tree(&world);
+    assert_ne!(first, second);
+    let mut held = [first.clone(), second];
+    held.sort();
+    assert_eq!(support::objects(&world.fs), held);
+
+    // The old bytes answer the old pin again, and a time or an owner that
+    // moved is no change.
+    file(&world.fs, "/ws/taken/bin/hello", b"one\n", 0o755);
+    world.lock_with(&MemNet::new()).unwrap();
+    assert_eq!(tree(&world), first);
+    file(&world.fs, "/ws/taken/bin/hello", b"one\n", 0o755);
+    assert!(world.check().unwrap());
+}
+
+#[test]
+fn a_directory_that_cannot_be_taken_is_refused_and_nothing_is_staged() {
+    use gripsack_engine::port::Fs;
+    let world = World::new("[tools]\nt = { path = \"d\", bin = [] }\n");
+    let missing = world.lock_with(&MemNet::new()).unwrap_err();
+    assert_eq!(
+        codes(&missing),
+        [Code::Workspace(
+            gripsack_manifest::diag::WorkspaceCode::NoWorkspace
+        )]
+    );
+    file(&world.fs, "/ws/d/a", b"a", 0o644);
+    let d = support::world::dir(&world.fs, "/ws/d");
+    world
+        .fs
+        .symlink(
+            &d,
+            &gripsack_engine::port::Name::new("out").unwrap(),
+            std::path::Path::new("../secret"),
+        )
+        .unwrap();
+    let escaping = world.lock_with(&MemNet::new()).unwrap_err();
+    assert_eq!(codes(&escaping), [Code::Fetch(FetchCode::UnsafeArchive)]);
+    assert!(world.lock().is_none());
+    assert!(support::staged(&world.fs).is_empty());
+    // The live kind takes it as it is.
+    world.manifest("[tools]\nt = { editable = \"d\", bin = [] }\n");
+    world.lock_with(&MemNet::new()).unwrap();
+    assert_eq!(support::objects(&world.fs), Vec::<String>::new());
 }

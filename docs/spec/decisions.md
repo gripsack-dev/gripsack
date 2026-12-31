@@ -606,3 +606,13 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 - **Host checks follow the environment in use** (#516). A tool that only another machine's environment has is locked without asking whether it runs here.
 
 **Rejected.** A new top-level table for a second version beside `[[tool]]`: two shapes for one thing. A pin per environment: moving a tool between layers would move pins, and equal declarations could drift apart.
+
+### D-0131 A `path:` tool is a snapshot, and a live directory says that it is live (#944) (2026-12-31)
+
+**Context.** A `path:` tool was a link into the workspace. An edit changed every generation that had it, so a rollback did not bring back what had run, and nothing told the user which tools behave so. **Decision.** Two source kinds. `path:` is taken into the store like a download and rolled back with its generation. `editable:` is what `path:` was, and `env`, `status` and `plan` mark it `live_editable`.
+
+- **The content is part of the declaration.** The digest of the directory is an input of `spec`, so staleness, `--locked` and `plan` need no rule for `path:`, and the kernel's plan is unchanged. The cost is that a command that reads the file also reads the directory.
+- **Links.** A link out of the directory would make the copy depend on the machine, so it is refused (`E0303`) and the help names `editable:`. This is the rule of a whole-directory link (#612), and both now use one walk.
+- **From 1.x.** A `path:` pin of a version 1 lock names no tree and is locked again. Who relied on edits taking effect at once writes `editable:`. A 1.x `grip` refuses that word (`E0104`).
+
+**Rejected.** A flag on `path:` (`live = true`): the default would decide between two promises, and a reader of the file would have to know it. Comparing the directory with the lock only when it is locked: `--locked` would then run bytes that nobody committed to. Following links out of the directory: the snapshot would hold files the workspace does not.

@@ -3,7 +3,7 @@ version = 2
 
 [[pin]]
 name = "dotfiles-scripts"
-source = "path:tools/scripts"
+source = "editable:tools/scripts"
 spec = "0123456789abcdef"
 
 [pin.linux-x86_64]

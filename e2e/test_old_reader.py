@@ -277,6 +277,15 @@ BIN_DECLARED = (
 )
 
 
+# #944: a live directory of the workspace has a source kind of its own.
+def editable_manifest(sandbox: Path) -> Dots:
+    dots = Dots(sandbox, '[tools]\nscripts = "editable:tools"\n')
+    dots.write("tools/bin/scripts", "#!/bin/sh\necho hello\n", 0o755)
+    result = grip("apply", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    return dots
+
+
 def bin_directory(sandbox: Path) -> Dots:
     dots = Dots(sandbox, BIN_DECLARED)
     dots.write("tools/bin/hello", "#!/bin/sh\necho hello\n", 0o755)
@@ -596,12 +605,20 @@ CASES = (
         Step(("gc",), exit=2, code="E0102"),
         Step(("status",), before=_bin_key_removed),
         Step(("lock",), changes=True),
-        Step(("plan", "--check")),
+        # To 1.x a `path:` tool is a live directory and no store tree (#944),
+        # so its generation is another one.
+        Step(("plan", "--check"), exit=1),
         Step(("doctor",)),
         Step(("gc",), changes=True, after=_bin_generation_kept),
         Step(("rollback",), changes=True, after=_bin_served),
         Step(("status",)),
         Step(("doctor",)),
+    )),
+    Case("editable-tool", 944, editable_manifest, (
+        Step(("check",), exit=2, code="E0104"),
+        Step(("plan",), exit=2, code="E0104"),
+        Step(("apply", "--yes"), exit=2, code="E0104"),
+        Step(("status",)),
     )),
     Case("hook-inputs", 795, hook_inputs, (
         Step(("check",), exit=2, code="E0102"),

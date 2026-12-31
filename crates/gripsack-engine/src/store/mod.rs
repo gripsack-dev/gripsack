@@ -6,6 +6,7 @@
 //! owner enters (D-0060). [`open_home`] opens the state directory and checks
 //! its modes, [`object`] stages, seals and publishes, [`tree`] is the one
 //! identity function. `fetch` brings a download in through them.
+pub mod directory;
 pub mod entry;
 pub mod format;
 pub mod launcher;

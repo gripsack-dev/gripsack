@@ -1,0 +1,19 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 2
+
+[[pin]]
+name = "live"
+source = "editable:tools/live"
+spec = "0123456789abcdef"
+
+[pin.linux-x86_64]
+bin = { live = "bin/live" }
+
+[[pin]]
+name = "scripts"
+source = "path:tools/scripts"
+spec = "fedcba9876543210"
+
+[pin.linux-x86_64]
+tree = "fce9469d1fdb860812ad4f2b7b5e37f8da8024b3a79873bbe1bcd192c49f14e8"
+bin = { hi = "bin/hello" }

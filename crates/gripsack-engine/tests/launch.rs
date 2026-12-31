@@ -687,7 +687,7 @@ fn launcher_argv_is_exact() {
 
     let toml = r#"
 [tools]
-rt = { path = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path = "bin/script.js" }] } }] }
+rt = { editable = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path = "bin/script.js" }] } }] }
 "#;
     let mut sources = Sources::new();
     let m = gripsack_manifest::read(sources.add("gripsack.toml", toml), toml).unwrap();
@@ -711,7 +711,7 @@ rt = { path = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path =
     let lock = Lock {
         tools: vec![LockedTool {
             name: rt_name.clone(),
-            source: Source::Path(RelPath::new("rt").unwrap()),
+            source: Source::Editable(RelPath::new("rt").unwrap()),
             requirement: None,
             spec: support::env::spec_of(&m, rt_name.as_str()),
             version: String::new(),

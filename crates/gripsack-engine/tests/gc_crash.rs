@@ -377,7 +377,7 @@ fn every_power_loss_of_an_environment() {
 // claim: DEP-54
 #[test]
 fn whole_link_displaced_archive_survives_gc() {
-    use gripsack_engine::deploy::stage::{WholeEntry, WholeEntryKind};
+    use gripsack_engine::store::directory::{Entry as WholeEntry, Kind as WholeEntryKind};
 
     let fs = world();
     write(&fs, &home(".config/plugin/user.txt"), b"mine\n", 0o600);

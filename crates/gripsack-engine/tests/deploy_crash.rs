@@ -1688,7 +1688,7 @@ fn a_temporary_of_a_finished_destination_is_recorded_before_pending_goes() {
 // claim: DEP-54
 #[test]
 fn whole_link_take_over_every_cut() {
-    use gripsack_engine::deploy::stage::{WholeEntry, WholeEntryKind};
+    use gripsack_engine::store::directory::{Entry as WholeEntry, Kind as WholeEntryKind};
 
     let fs = world();
     write(&fs, &home(".config/plugin/user.txt"), b"mine\n", 0o600);

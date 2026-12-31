@@ -117,7 +117,7 @@ fn e0104_unknown_source_or_malformed_tool_string() {
         diagnostic
             .help
             .unwrap()
-            .contains("`github:`, `conda:`, `git:`, `url:` and `path:`")
+            .contains("`github:`, `conda:`, `git:`, `url:`, `path:` and `editable:`")
     );
     refused(
         "[tools]\na = \"ripgrep\"\n",

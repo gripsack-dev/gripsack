@@ -39,7 +39,7 @@ fn walk_entries<F: FsRead>(
     Ok(())
 }
 
-/// Where a tool's tree lives on disk: its store object or live `path:` directory.
+/// Where a tool's tree lives on disk: its store object or live `editable:` directory.
 pub(crate) fn tool_root_dir(
     tool: &ResolvedTool,
     state: &Path,
@@ -49,12 +49,13 @@ pub(crate) fn tool_root_dir(
         return Ok(state.join("store").join(tree.to_string()));
     }
     match &tool.locked.source {
-        Source::Path(path) => Ok(workspace.join(path.as_str())),
+        Source::Editable(path) => Ok(workspace.join(path.as_str())),
         Source::Github { .. }
         | Source::Conda { .. }
         | Source::Git { .. }
         | Source::Url(_)
-        | Source::UrlParts(_) => Err(format!("tool `{}` has no tree", tool.name)),
+        | Source::UrlParts(_)
+        | Source::Path(_) => Err(format!("tool `{}` has no tree", tool.name)),
     }
 }
 

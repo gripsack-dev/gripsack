@@ -54,8 +54,7 @@ pub(crate) use present::missing_deployable;
 pub use present::{described, missing, present};
 pub use preview::{preview, preview_rollback};
 pub use publish::{
-    Body, EXTERNAL_KIND, Publish, ToolCopyKind, ToolCopyOrigin, WholeEntry, WholeEntryKind,
-    external_descriptor,
+    Body, EXTERNAL_KIND, Publish, ToolCopyKind, ToolCopyOrigin, external_descriptor,
 };
 pub use reasons::diff_reasons;
 pub(crate) use whole::check_whole_overlap;

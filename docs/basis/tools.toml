@@ -152,16 +152,6 @@ status = "shipped"
 evidence = "ENV-9"
 
 [[tool]]
-id = "env.live"
-command = "grip env --json"
-input = "intent:live-tool"
-output = "report:live-tool"
-plane = "M"
-effect = "read"
-status = "shipped"
-evidence = "ENV-12"
-
-[[tool]]
 id = "status.envelope"
 command = "grip status --json"
 input = "home:drifted"
@@ -409,8 +399,8 @@ input = "intent:path-tool"
 output = "generation:path-tool"
 plane = "H"
 effect = "write"
-status = "planned_m2"
-issue = "#944"
+status = "shipped"
+evidence = "LOCK-31"
 
 [[tool]]
 id = "rollback.snapshot"
@@ -419,18 +409,18 @@ input = "generation:path-tool"
 output = "home:path-tool-earlier"
 plane = "H"
 effect = "write"
-status = "planned_m2"
-issue = "#944"
+status = "shipped"
+evidence = "DEP-61"
 
 [[tool]]
 id = "env.purity"
-command = "grip env --jsonl"
+command = "grip env --json"
 input = "intent:live-tool"
 output = "report:live-tool"
 plane = "M"
 effect = "read"
-status = "planned_m2"
-issue = "#944"
+status = "shipped"
+evidence = "ENV-24"
 
 # 2.0-M3
 

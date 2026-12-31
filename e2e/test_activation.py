@@ -236,7 +236,7 @@ def test_env_json_and_read_only(sandbox: Path, host: ReleaseHost):
         f"""\
 [tools]
 hello = "url:{hello_url}"
-local = {{ path = "tools/local", bin = [
+local = {{ editable = "tools/local", bin = [
   {{ hi = "bin/greet" }},
   {{ wrapped = {{ run = [{{ path = "bin/greet" }}, "arg"] }} }},
 ] }}
@@ -264,6 +264,12 @@ local = {{ path = "tools/local", bin = [
     assert data1["environment"] == "default"
     assert data1["prepared"] is False
     assert data1["root"] == str(api)
+    # claim: ENV-24
+    assert data1["purity"] == "live_editable"
+    assert data1["tools"] == [
+        {"name": "hello", "purity": "hermetic"},
+        {"name": "local", "purity": "live_editable"},
+    ]
     assert data1["id"].startswith("1-") and len(data1["id"]) == 18
     assert data1["commands"] == [
         {"name": "hello", "tool": "hello", "path": "bin/hello"},

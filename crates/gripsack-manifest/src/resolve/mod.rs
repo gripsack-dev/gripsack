@@ -30,7 +30,7 @@ pub struct ResolvedTool {
     pub name: ToolName,
     /// The name of the tool's object in the store: the tree the lock names,
     /// or for a `conda:` tool its prefix, [`prefix_digest`] of its packages.
-    /// None for a `path:` tool, which has no object.
+    /// None for an `editable:` tool, which has no object.
     pub tree: Option<Sha256>,
     /// Everything else: the tool's block of the lock, as it was read.
     pub locked: LockedTool,
@@ -54,7 +54,7 @@ pub struct ResolvedLauncher {
     pub owner: ToolName,
     /// The canonical recipe from `[pin.linux-x86_64.launch]`.
     pub launch: LockedLaunch,
-    /// The resolved store tree (or `None` for a `path:` tool) for every tool
+    /// The resolved store tree (or `None` for an `editable:` tool) for every tool
     /// referenced by `launch.program` and `launch.args`.
     pub trees: BTreeMap<ToolName, Option<Sha256>>,
 }

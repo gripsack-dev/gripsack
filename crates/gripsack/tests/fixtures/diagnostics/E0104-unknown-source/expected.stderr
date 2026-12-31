@@ -4,7 +4,7 @@ error[E0104]: `BurntSushi/ripgrep` does not name a source
 2 | ripgrep = "BurntSushi/ripgrep"
   |           ^^^^^^^^^^^^^^^^^^^^
   |
-  = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:` and `path:`
+  = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:`, `path:` and `editable:`
 
 error[E0104]: unknown source `npm:`
  --> gripsack.toml:3:10
@@ -12,7 +12,7 @@ error[E0104]: unknown source `npm:`
 3 | eslint = "npm:eslint"
   |          ^^^^^^^^^^^^
   |
-  = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:` and `path:`
+  = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:`, `path:` and `editable:`
 
 error[E0104]: `bat` is not a valid GitHub repository: it is not `OWNER/REPO`
  --> gripsack.toml:4:7
@@ -68,7 +68,7 @@ error[E0104]: the tool `just` has no source
 10 | just = { version = "1" }
    |        ^^^^^^^^^^^^^^^^^
    |
-   = help: add one of `github`, `conda`, `git`, `url` or `path`, as in `{ github = "OWNER/REPO" }`
+   = help: add one of `github`, `conda`, `git`, `url`, `path` or `editable`, as in `{ github = "OWNER/REPO" }`
 
 error[E0104]: the tool `ruff` has two sources, `github` and `conda`
   --> gripsack.toml:11:37

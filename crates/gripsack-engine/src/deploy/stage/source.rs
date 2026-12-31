@@ -53,19 +53,20 @@ pub(super) fn open_source<F: FsRead>(
     Ok(body)
 }
 
-/// Where a tool's tree is: its object in the store, or a `path:` tool's
+/// Where a tool's tree is: its object in the store, or an `editable:` tool's
 /// working tree.
 fn tool_root(tool: &ResolvedTool, state: &Path, workspace: &Path) -> io::Result<PathBuf> {
     if let Some(tree) = tool.tree {
         return Ok(state.join("store").join(tree.to_string()));
     }
     match &tool.locked.source {
-        Source::Path(path) => Ok(workspace.join(path.as_str())),
+        Source::Editable(path) => Ok(workspace.join(path.as_str())),
         Source::Github { .. }
         | Source::Conda { .. }
         | Source::Git { .. }
         | Source::Url(_)
-        | Source::UrlParts(_) => Err(io::Error::new(
+        | Source::UrlParts(_)
+        | Source::Path(_) => Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!("tool `{}` has no tree", tool.name),
         )),

@@ -24,6 +24,7 @@ use gripsack_engine::lock::driver;
 use gripsack_engine::port::{
     Clock, Fs, FsRead, Host, LockDirs, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
 };
+use gripsack_engine::store::directory;
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
 use gripsack_manifest::diag::{
     BugCode, Code, DeclarationCode, DeployCode, Diagnostic, LockCode, Report, Severity, Sources,
@@ -395,7 +396,10 @@ fn load<F: FsRead>(
 ) -> (Option<Manifest>, Option<Lock>) {
     let files = workspace::read(fs, found, start, sources);
     diagnostics.extend(files.diagnostics);
-    (files.manifest, files.lock)
+    let manifest = files
+        .manifest
+        .map(|manifest| directory::observed(fs, &found.dir, manifest));
+    (manifest, files.lock)
 }
 
 /// Everything `check` finds in one workspace: what the file's reader and

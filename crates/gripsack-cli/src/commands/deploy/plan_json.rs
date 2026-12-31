@@ -9,6 +9,7 @@ use gripsack_engine::deploy::stage::{self, Reason};
 use gripsack_kernel::deploy::Action;
 use gripsack_kernel::inputs::DiffOp;
 use gripsack_manifest::home::{self, HomePlan};
+use gripsack_manifest::model::Purity;
 use gripsack_manifest::resolve;
 
 /// The word `plan --json` gives an action (docs/spec/cli.md).
@@ -197,8 +198,23 @@ pub(super) fn plan_json(
             } else {
                 ""
             };
+            let live = |name: &str| {
+                plan.is_some_and(|plan| {
+                    plan.tools.iter().any(|tool| {
+                        tool.name.as_str() == name && tool.locked.source.live().is_some()
+                    })
+                })
+            };
+            let purity = if tool.as_deref().is_some_and(live) {
+                format!(
+                    ",\"purity\":{}",
+                    render::quoted(Purity::LiveEditable.word())
+                )
+            } else {
+                String::new()
+            };
             format!(
-                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{}{target},\"takes_over\":{},\"unprobed\":{}{content}}}",
+                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{}{target},\"takes_over\":{},\"unprobed\":{}{content}{purity}}}",
                 render::quoted(&decided.destination),
                 action_word(&decided.action),
                 decided.mode.word(),

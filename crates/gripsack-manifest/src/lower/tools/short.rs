@@ -54,7 +54,7 @@ pub(super) fn short(l: &mut Lower, text: &Spanned<String>) -> Option<Tool> {
             None => (rest, None),
         },
         Kind::Git => git_ref(rest),
-        Kind::Url | Kind::Path => (rest, None),
+        Kind::Url | Kind::Path | Kind::Editable => (rest, None),
     };
     let source = source(l, kind, location, text.span);
     let version = match version {
@@ -154,6 +154,10 @@ pub(super) fn source(l: &mut Lower, kind: Kind, location: &str, span: Span) -> O
         Kind::Path => RelPath::new(location).map(Source::Path).map_err(|why| {
             invalid(Code::File(FileCode::InvalidPath), "path", &text, why)
                 .help("write `path:DIR`, a directory inside the workspace")
+        }),
+        Kind::Editable => RelPath::new(location).map(Source::Editable).map_err(|why| {
+            invalid(Code::File(FileCode::InvalidPath), "path", &text, why)
+                .help("write `editable:DIR`, a directory inside the workspace")
         }),
     };
     match checked {

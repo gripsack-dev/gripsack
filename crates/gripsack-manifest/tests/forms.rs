@@ -72,6 +72,7 @@ const PAIRS: &[(&str, &str)] = &[
     ),
     ("\"path:vendor/scripts\"", "{ path = \"vendor/scripts\" }"),
     ("\"path:vendor/a@b\"", "{ path = \"vendor/a@b\" }"),
+    ("\"editable:vendor/a@b\"", "{ editable = \"vendor/a@b\" }"),
 ];
 
 // claim: MAN-4

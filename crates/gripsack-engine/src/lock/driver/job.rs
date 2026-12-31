@@ -49,6 +49,7 @@ pub(super) enum Input<'a> {
     Parts(&'a model::Map<RelPath, HttpsUrl>),
     Git(&'a str),
     Path(&'a RelPath),
+    Editable(&'a RelPath),
     Conda(&'a str),
 }
 
@@ -75,6 +76,7 @@ pub(super) enum Pending<'s, D> {
     Failed(Diagnostic),
     Git(&'s str),
     Path(&'s RelPath),
+    Editable(&'s RelPath),
     Conda(&'s str),
     Parts(&'s model::Map<RelPath, HttpsUrl>),
 }
@@ -137,6 +139,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             Source::UrlParts(parts) => Input::Parts(parts),
             Source::Git { url } => Input::Git(url.as_str()),
             Source::Path(path) => Input::Path(path),
+            Source::Editable(path) => Input::Editable(path),
             Source::Conda { package } => Input::Conda(package.as_str()),
         }
     }
@@ -150,6 +153,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let remote = match input {
             Input::Git(url) => return Pending::Git(url),
             Input::Path(path) => return Pending::Path(path),
+            Input::Editable(path) => return Pending::Editable(path),
             Input::Conda(package) => return Pending::Conda(package),
             Input::Parts(parts) => return Pending::Parts(parts),
             Input::Asset(remote) => remote,
@@ -211,6 +215,12 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 return self
                     .task()
                     .during("inspect", || source::path(self, path))
+                    .map(Some);
+            }
+            Pending::Editable(path) => {
+                return self
+                    .task()
+                    .during("inspect", || source::editable(self, path))
                     .map(Some);
             }
             Pending::Conda(package) => return conda::pin(self, package).map(Some),

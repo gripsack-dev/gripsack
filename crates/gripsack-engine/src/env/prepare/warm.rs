@@ -29,14 +29,15 @@ pub fn is_warm<F: Fs>(env: &ResolvedEnv, state: &State<F::Dir>, fs: &F, workspac
     let home = state.home();
     for tool in &env.tools {
         match &tool.locked.source {
-            Source::Path(_) => {}
+            Source::Editable(_) => {}
             Source::Conda { .. } if tool.locked.platform.packages.is_empty() => return false,
             Source::UrlParts(_) if tool.locked.platform.parts.is_empty() => return false,
             Source::Github { .. }
             | Source::Conda { .. }
             | Source::Git { .. }
             | Source::Url(_)
-            | Source::UrlParts(_) => {
+            | Source::UrlParts(_)
+            | Source::Path(_) => {
                 let Some(tree) = tool.tree else {
                     return false;
                 };
@@ -127,14 +128,15 @@ fn env_dir_ready<F: Fs, N, P, L, S>(
 
 fn trees_present<F: Fs, N, P, L, S>(env: &ResolvedEnv, caps: &SyncCaps<'_, F, N, P, L, S>) -> bool {
     env.tools.iter().all(|tool| match &tool.locked.source {
-        Source::Path(_) => true,
+        Source::Editable(_) => true,
         Source::Conda { .. } if tool.locked.platform.packages.is_empty() => false,
         Source::UrlParts(_) if tool.locked.platform.parts.is_empty() => false,
         Source::Github { .. }
         | Source::Conda { .. }
         | Source::Git { .. }
         | Source::Url(_)
-        | Source::UrlParts(_) => tool.tree.is_some_and(|tree| {
+        | Source::UrlParts(_)
+        | Source::Path(_) => tool.tree.is_some_and(|tree| {
             let sha = Sha256::from_bytes(*tree.as_bytes());
             object::present(&sha, Area::Shared, caps.state.home(), caps.fs).unwrap_or(false)
         }),

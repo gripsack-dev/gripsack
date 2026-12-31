@@ -83,7 +83,7 @@ goal_carrier = "report:live-tool"
 max_k = 3
 expected_v17_pass = true
 target_milestone = "m2"
-chain = ["env.live"]
+chain = ["env.purity"]
 
 [[task]]
 id = "G09"

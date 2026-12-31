@@ -4,6 +4,7 @@
 
 use super::Request;
 use crate::port::FsRead;
+use crate::store::directory;
 use crate::workspace::{self, Workspace};
 use gripsack_kernel::lock::{self as plan, Action, Key, NameId};
 use gripsack_manifest::diag::{
@@ -52,7 +53,7 @@ pub fn load<F: FsRead>(
     ) {
         (Some(manifest), Some(manifest_text), Some(manifest_file), Some(lock), false) => {
             Ok(Loaded {
-                manifest,
+                manifest: directory::observed(fs, &ws.dir, manifest),
                 manifest_text,
                 manifest_file,
                 lock,

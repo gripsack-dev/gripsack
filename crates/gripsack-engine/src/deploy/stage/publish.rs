@@ -5,23 +5,8 @@
 use super::super::observe::one;
 use crate::port::Name;
 use crate::store::tree::Node;
-use crate::store::{Area, Sha256};
+use crate::store::{Area, Sha256, directory};
 use std::path::PathBuf;
-
-/// One entry of a filtered whole-directory tree staged into `store/` (#612).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WholeEntryKind {
-    File { bytes: Vec<u8>, executable: bool },
-    Link { target: String },
-    EmptyDir,
-}
-
-/// One path and payload inside a whole-directory tree (#612).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WholeEntry {
-    pub rel: String,
-    pub kind: WholeEntryKind,
-}
 
 /// The content of an object of one entry, an external link's descriptor, or a
 /// whole-directory tree (#612).
@@ -44,7 +29,7 @@ pub enum Body {
     /// tree (`{ link = "dir/", whole = true }`, #612).
     Tree {
         digest: Sha256,
-        entries: Vec<WholeEntry>,
+        entries: Vec<directory::Entry>,
     },
 }
 
