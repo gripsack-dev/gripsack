@@ -183,7 +183,7 @@ Sequential 5-milestone execution tracked in [#958](https://github.com/gripsack-d
 2. **`2.0-M2`:** [#941](https://github.com/gripsack-dev/gripsack/issues/941)–[#944](https://github.com/gripsack-dev/gripsack/issues/944)
 3. **`2.0-M3`:** [#945](https://github.com/gripsack-dev/gripsack/issues/945)–[#950](https://github.com/gripsack-dev/gripsack/issues/950)
 4. **`2.0-M4`:** [#951](https://github.com/gripsack-dev/gripsack/issues/951)–[#953](https://github.com/gripsack-dev/gripsack/issues/953)
-5. **`2.0-M5`:** [#954](https://github.com/gripsack-dev/gripsack/issues/954)–[#957](https://github.com/gripsack-dev/gripsack/issues/957)
+5. **`2.0-M5`:** [#954](https://github.com/gripsack-dev/gripsack/issues/954)–[#957](https://github.com/gripsack-dev/gripsack/issues/957), [#959](https://github.com/gripsack-dev/gripsack/issues/959) (website update)
 
 ## 10. Unresolved questions
 
