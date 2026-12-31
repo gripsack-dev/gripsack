@@ -648,6 +648,25 @@ theorem carry_keeps_displaced (f : Option deploy.Entry) (t : deploy.Entry) :
   | none => simp
   | some e => simp
 
+/-- `DEP-59`: stage records, without consent, exactly a file or link at a
+destination `from` does not manage, when the switch goes ahead over it. -/
+theorem keeps_spec (f : Option deploy.Entry) (l : deploy.Live) (a : deploy.Action) :
+    deploy.keeps f l a ⦃ r => r = true ↔
+      f = none ∧ (∃ o p, l = .Node o p) ∧ (a = .Nothing ∨ a = .Install) ⦄ := by
+  unfold deploy.keeps
+  cases l <;> cases f <;> cases a <;> simp
+
+/-- `DEP-59`: undo is exact. When a path is no longer managed and nobody has
+touched it since, what its entry records is put back with all twelve bits, or
+stands there already. In particular nothing recorded is ever removed. -/
+theorem recorded_returns (e : deploy.Entry) (k : deploy.Kept) (l : deploy.Live)
+    (hk : e.displaced = some k) (hl : l = .Absent ∨ Own (some e) l) :
+    deploy.decide (some e) none l ⦃ a =>
+      a = .Restore k ∨ (a = .Nothing ∧ Exactly k l) ⦄ := by
+  unfold deploy.decide
+  simp only [hk]
+  step* <;> simp_all
+
 /-- `PRIV-2`: an entry's object is published under the shared root exactly
 when the entry is a link. -/
 theorem area_shared_iff_link (mode : deploy.Mode) :

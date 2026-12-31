@@ -102,6 +102,8 @@ def claims : List Name := [
   ``Gripsack.Kernel.Converge.switch_action_spec,
   ``Gripsack.Kernel.Deploy.written_is_the_entry,
   ``Gripsack.Kernel.Deploy.carry_keeps_displaced,
+  ``Gripsack.Kernel.Deploy.keeps_spec,
+  ``Gripsack.Kernel.Deploy.recorded_returns,
   ``Gripsack.Kernel.Deploy.worklist_complete,
   ``Gripsack.Kernel.Deploy.worklist_removes_first,
   ``Gripsack.Kernel.Deploy.area_shared_iff_link,
@@ -291,7 +293,8 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.Deploy.decide_writes_only,
       ``Gripsack.Kernel.Deploy.decide_idempotent,
       ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
-      ``Gripsack.Kernel.Deploy.decide_ignores_other_bits
+      ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,
+      ``Gripsack.Kernel.Deploy.recorded_returns
     ],
     total := some ``Gripsack.Kernel.Deploy.decide_writes_only },
   { fn := `gripsack_kernel.deploy.settle,
@@ -329,6 +332,9 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.deploy.carry,
     theorems := [``Gripsack.Kernel.Deploy.carry_keeps_displaced],
     total := some ``Gripsack.Kernel.Deploy.carry_keeps_displaced },
+  { fn := `gripsack_kernel.deploy.keeps,
+    theorems := [``Gripsack.Kernel.Deploy.keeps_spec],
+    total := some ``Gripsack.Kernel.Deploy.keeps_spec },
   { fn := `gripsack_kernel.deploy.worklist,
     theorems := [
       ``Gripsack.Kernel.Deploy.worklist_complete,
