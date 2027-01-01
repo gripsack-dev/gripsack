@@ -15,7 +15,7 @@ use std::io;
 impl<F: Fs> Interpreter<'_, '_, F> {
     pub(super) fn create(&self, dest: DestId, fill: Fill) -> io::Result<Event> {
         let turn = self.turn(dest)?;
-        let restoring = turn.to.is_none();
+        let restoring = turn.to.is_none() && !turn.let_go;
         let destination = turn.destination().to_owned();
         let parent = turn.place.parent.clone();
         let place = turn.place.clone();
@@ -44,7 +44,7 @@ impl<F: Fs> Interpreter<'_, '_, F> {
 
     pub(super) fn exchange(&self, dest: DestId, fill: Fill) -> io::Result<Event> {
         let turn = self.turn(dest)?;
-        let restoring = turn.to.is_none();
+        let restoring = turn.to.is_none() && !turn.let_go;
         let place = turn.place.clone();
         let destination = turn.destination().to_owned();
         let Some((dir, bits)) = self.places.directory(self.fs, turn)? else {

@@ -6,11 +6,14 @@ Arguments:
   <PATH>  A file or directory inside `~` to adopt
 
 Options:
-  -C <DIR>         Act as if started in DIR
-  -e, --env <ENV>  The environment to use: `default`, or one of the file
-      --copy       Manage the adopted file as a copy (`"~/P" = "copy"` in `[files]`), required for private files
-      --home       Use the home workspace, skipping the search for a gripsack.toml
-      --locked     Fail instead of completing the lock
-      --yes        Answer yes to confirmations
-      --verbose    Show progress in pipes and phase timings for lock and apply
-  -h, --help       Print help
+  -C <DIR>            Act as if started in DIR
+  -e, --env <ENV>     The environment to use: `default`, or one of the file
+      --copy          Manage the adopted file as a copy (`"~/P" = "copy"` in `[files]`), required for private files
+      --home          Use the home workspace, skipping the search for a gripsack.toml
+      --locked        Fail instead of completing the lock
+      --seed          Write the file once where there is none (`"~/P" = "seed"`)
+      --block         Manage only the lines between the markers in the file (`"~/P" = "block"`)
+      --yes           Answer yes to confirmations
+      --patch <KEYS>  Manage only these keys of a settings file; repeat it or separate them by commas
+      --verbose       Show progress in pipes and phase timings for lock and apply
+  -h, --help          Print help

@@ -51,11 +51,13 @@ use gripsack_kernel::deploy as kernel;
 use gripsack_kernel::publication::{self, Allocation};
 use observe_slot::{Observed, Observing};
 
+pub(super) use admit::put;
 pub use admit::seal_source;
 pub(super) use clear::{above, over, released};
-pub(super) use decide::place;
 pub use decide::{Consent, Decided, Drifted, Preview, Reason, RollbackPreview};
+pub(super) use decide::{place, seen};
 pub use listing::listing;
+pub(crate) use locate::located;
 pub use locate::there;
 pub(super) use patch::store as store_keys;
 pub use plan::{Planned, PreviewPlan, planned, preview_plan};
@@ -174,6 +176,7 @@ pub fn stage_observed<F: Fs, S>(
     let entering = Entering {
         origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
         admissions,
+        ..Entering::default()
     };
     if let (Some(number), Some(current)) = (settled.current, &current)
         && captures.is_empty()
@@ -194,14 +197,7 @@ pub fn stage_observed<F: Fs, S>(
         return Ok(StageOutcome::Refused(drifted));
     }
     admit::admit_planned(fs, caps.state.home(), &planned.publish, &task)?;
-    let numbers = commit::numbers(fs, &layout.generations)?;
-    let number = publication::allocate(&Allocation {
-        current: settled.current.map(GenerationId::new),
-        newest: numbers.last().copied().map(GenerationId::new),
-        floor: commit::floor(fs, &layout.generations)?.map(GenerationId::new),
-    })
-    .ok_or_else(|| DeployError::Internal("generation numbers are exhausted".into()))?
-    .value();
+    let number = allocated(fs, &layout, settled)?;
     for request in &mut captures {
         request.archive.generation = number;
     }
@@ -222,6 +218,45 @@ pub fn stage_observed<F: Fs, S>(
         captures,
         entering,
     }))
+}
+
+/// The number of the next generation.
+fn allocated<F: Fs>(
+    fs: &F,
+    layout: &Layout<F::Dir>,
+    settled: &Settled,
+) -> Result<u64, DeployError> {
+    let numbers = commit::numbers(fs, &layout.generations)?;
+    let number = publication::allocate(&Allocation {
+        current: settled.current.map(GenerationId::new),
+        newest: numbers.last().copied().map(GenerationId::new),
+        floor: commit::floor(fs, &layout.generations)?.map(GenerationId::new),
+    })
+    .ok_or_else(|| DeployError::Internal("generation numbers are exhausted".into()))?;
+    Ok(number.value())
+}
+
+/// Write `generation`, which is the current one with fewer destinations, as
+/// the next, and give its number.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub(super) fn lessened<F: Fs, S>(
+    caps: &DeployCaps<'_, F, S>,
+    layout: &Layout<F::Dir>,
+    settled: &Settled,
+    generation: &Generation,
+) -> Result<u64, DeployError> {
+    let fs = caps.fs;
+    let links = match settled.current {
+        Some(current) => write::tool_links(fs, &layout.generations, current)?,
+        None => Vec::new(),
+    };
+    let number = allocated(fs, layout, settled)?;
+    crate::state::upgrade_format(fs, &layout.dir)?;
+    write::write_generation(fs, caps.state, layout, generation, &links, number)?;
+    Ok(number)
 }
 
 /// A manifest equal to the current one, with what observing it found.

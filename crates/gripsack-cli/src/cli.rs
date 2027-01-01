@@ -160,6 +160,13 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Stop managing a path and leave what it shows as a plain file
+    #[command(visible_alias = "detach")]
+    Release {
+        /// Managed files, or directories with managed files, to let go
+        #[arg(required = true, value_name = "PATH")]
+        paths: Vec<PathBuf>,
+    },
     /// List the generations
     Generations {
         /// Write the generations and diagnostics as one JSON object to stdout
@@ -225,8 +232,17 @@ pub enum Command {
         #[command(flatten)]
         env: EnvArg,
         /// Manage the adopted file as a copy (`"~/P" = "copy"` in `[files]`), required for private files
-        #[arg(long)]
+        #[arg(long, group = "mode")]
         copy: bool,
+        /// Write the file once where there is none (`"~/P" = "seed"`)
+        #[arg(long, group = "mode")]
+        seed: bool,
+        /// Manage only the lines between the markers in the file (`"~/P" = "block"`)
+        #[arg(long, group = "mode")]
+        block: bool,
+        /// Manage only these keys of a settings file; repeat it or separate them by commas
+        #[arg(long, group = "mode", value_name = "KEYS", value_delimiter = ',')]
+        patch: Vec<String>,
         /// A file or directory inside `~` to adopt
         #[arg(value_name = "PATH")]
         path: PathBuf,

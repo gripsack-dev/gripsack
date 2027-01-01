@@ -47,4 +47,5 @@ start_from = [
     "gripsack_kernel::view",
     "gripsack_kernel::adopt",
     "gripsack_kernel::patch",
+    "gripsack_kernel::release",
 ]

@@ -204,7 +204,7 @@ pub(in crate::deploy) fn place(slot: &Slot, home: &Path, state: &Path) -> io::Re
 }
 
 /// The destination observed as `view` sees it.
-pub(super) fn seen<F: Fs>(
+pub(in crate::deploy) fn seen<F: Fs>(
     fs: &F,
     dirs: &Directories<F::Dir>,
     place: &Place,

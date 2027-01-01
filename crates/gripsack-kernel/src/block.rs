@@ -695,6 +695,32 @@ pub fn remove(text: &[u8], owner: &[u8]) -> Result<Option<Vec<u8>>, SpliceRefusa
     Ok(Some(splice(text, &blocks, &[])))
 }
 
+/// claim: DEP-74
+/// Take the markers of the block of `owner` out of `text` and leave its
+/// content, and every other byte; `None` when there is no block. A text with
+/// two blocks is not one Gripsack writes, and is refused.
+pub fn strip(text: &[u8], owner: &[u8]) -> Result<Option<Vec<u8>>, SpliceRefusal> {
+    let blocks = match scan(text, owner) {
+        Ok(blocks) => blocks,
+        Err(failure) => return Err(SpliceRefusal::Malformed(failure)),
+    };
+    if !ordered(&blocks, text.len()) {
+        return Err(SpliceRefusal::Unordered);
+    }
+    if blocks.len() == 0 {
+        return Ok(None);
+    }
+    if blocks.len() != 1 {
+        return Err(SpliceRefusal::Unrecognized);
+    }
+    let start = blocks[0].content_start;
+    let end = blocks[0].content_end;
+    if start > end || end > text.len() {
+        return Err(SpliceRefusal::Unordered);
+    }
+    Ok(Some(splice(text, &blocks, &text[start..end])))
+}
+
 fn same_mode(a: &Option<u32>, mode: u32) -> bool {
     match a {
         Some(a) => *a == mode,

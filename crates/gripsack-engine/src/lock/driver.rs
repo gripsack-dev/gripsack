@@ -159,7 +159,7 @@ fn workspace_lock(ws: &Path) -> io::Result<Name> {
 }
 
 /// Acquire the exclusive workspace lock that serializes edits to `ws`.
-pub(crate) fn lock_workspace<L: Locks>(
+pub fn lock_workspace<L: Locks>(
     ws: &Path,
     state_path: &Path,
     locks: &L,

@@ -18,7 +18,7 @@ pub fn there<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
 
 /// The directory holding `path`, its name and its kind, following links
 /// above it; `None` when it is not there.
-pub(super) fn located<F: FsRead>(
+pub(crate) fn located<F: FsRead>(
     fs: &F,
     path: &Path,
 ) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {

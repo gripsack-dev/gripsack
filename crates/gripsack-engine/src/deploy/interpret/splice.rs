@@ -66,6 +66,8 @@ enum Part<'t, 'g> {
     Block { style: Style, payload: Vec<u8> },
     /// No lines, and no markers.
     Cut,
+    /// The lines, without the markers.
+    Bare,
     /// Some keys.
     Keys(&'t Turn<'g>),
 }
@@ -76,6 +78,7 @@ impl<'t, 'g> Part<'t, 'g> {
             return Ok(Part::Keys(turn));
         }
         match (cut, turn.to) {
+            (Cut::Remove, _) if turn.let_go => Ok(Part::Bare),
             (Cut::Remove, _) => Ok(Part::Cut),
             (Cut::Upsert, Some(slot)) => Ok(Part::Block {
                 style: style(&turn.place.name),
@@ -101,6 +104,11 @@ impl<'t, 'g> Part<'t, 'g> {
                 let text = text.unwrap_or_default();
                 block::remove(text, observe::OWNER)
                     .map(|cut| Some(cut.unwrap_or_else(|| text.to_vec())))
+            }
+            Part::Bare => {
+                let text = text.unwrap_or_default();
+                block::strip(text, observe::OWNER)
+                    .map(|bare| Some(bare.unwrap_or_else(|| text.to_vec())))
             }
             Part::Keys(turn) => return Ok(patched(turn, text)),
         }

@@ -14,6 +14,7 @@ mod patches;
 
 use self::patches::Patches;
 use super::generation::{Admissions, Displaced, Generation, Key, Mode, Slot, digest};
+use super::release::Releases;
 use crate::port::{Fs, FsRead, Name};
 use crate::store::Sha256;
 use gripsack_kernel::crossing::needed;
@@ -349,12 +350,13 @@ fn needing(generation: &Generation) -> Vec<Vec<u8>> {
 }
 
 /// What a switch replaces the state directory's `origins` with, and what it
-/// may replace at each destination.
+/// may replace at each destination, or does where it lets one go.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Entering {
     /// `None`: the ledger is already this one.
     pub(super) origins: Option<Origins>,
     pub(super) admissions: Admissions,
+    pub(super) releases: Releases,
 }
 
 impl Entering {

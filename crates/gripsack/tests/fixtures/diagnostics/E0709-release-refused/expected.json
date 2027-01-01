@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0709","severity":"error","message":"`~/.netrc` is not managed by gripsack","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"`grip status PATH` says who has a path"}]}

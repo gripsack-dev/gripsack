@@ -425,7 +425,7 @@ fn adopt_table_and_kill_cuts() {
             start: Path::new("/home/u"),
             raw_path: Path::new("/etc/hosts"),
             env: None,
-            copy_mode: false,
+            mode: None,
         },
         &mut Sources::new(),
     )
@@ -443,7 +443,7 @@ fn adopt_table_and_kill_cuts() {
             start: Path::new("/home/u"),
             raw_path: Path::new("~/.secret"),
             env: None,
-            copy_mode: false,
+            mode: None,
         },
         &mut Sources::new(),
     )
@@ -468,7 +468,7 @@ fn adopt_table_and_kill_cuts() {
             start: Path::new("/home/u"),
             raw_path: Path::new("~/.ext"),
             env: None,
-            copy_mode: false,
+            mode: None,
         },
         &mut Sources::new(),
     )
@@ -501,7 +501,7 @@ fn adopt_table_and_kill_cuts() {
             start: Path::new("/home/u"),
             raw_path: Path::new("~/.config/app"),
             env: None,
-            copy_mode: false,
+            mode: None,
         },
         &mut Sources::new(),
     )
@@ -527,7 +527,7 @@ fn adopt_table_and_kill_cuts() {
                 start: Path::new("/home/u"),
                 raw_path: Path::new("~/.config/app"),
                 env: None,
-                copy_mode: false,
+                mode: None,
             },
             &mut Sources::new(),
         );
@@ -568,7 +568,7 @@ fn adopt_table_and_kill_cuts() {
             start: Path::new("/home/u"),
             raw_path: Path::new("~/.secret"),
             env: None,
-            copy_mode: true,
+            mode: Some(adopt::AdoptMode::Copy),
         },
         &mut Sources::new(),
     )
@@ -597,7 +597,7 @@ fn adopt_table_and_kill_cuts() {
             start: Path::new("/home/u"),
             raw_path: Path::new("~/.bashrc"),
             env: None,
-            copy_mode: false,
+            mode: None,
         },
         &mut Sources::new(),
     )
@@ -611,4 +611,72 @@ fn adopt_table_and_kill_cuts() {
             .unwrap(),
         b"# mine\n"
     );
+}
+
+/// Killed anywhere, `adopt` in a mode that needs an entry ends as if it had
+/// not been, once it is run again.
+// claim: ADOPT-4
+#[test]
+fn an_adopt_cut_short_is_finished_by_the_next() {
+    use gripsack_engine::author::adopt::{self, AdoptMode, AdoptRequest};
+    use gripsack_engine::port::{MemFs, MemLocks};
+    use gripsack_engine::workspace::{Kind, Workspace};
+
+    let run = |fs: &MemFs, path: &str, mode: &AdoptMode| {
+        let ws = Workspace {
+            dir: support::world::dir(fs, WORKSPACE),
+            path: std::path::PathBuf::from(WORKSPACE),
+            kind: Kind::Home,
+        };
+        adopt::adopt(
+            fs,
+            &ws,
+            &host(Some((2, 39))),
+            None,
+            None::<&MemLocks>,
+            &AdoptRequest {
+                start: Path::new("/home/u"),
+                raw_path: Path::new(path),
+                env: None,
+                mode: Some(mode.clone()),
+            },
+            &mut Sources::new(),
+        )
+    };
+    let read = |fs: &MemFs, path: &str| {
+        let (parent, leaf) = path.rsplit_once('/').unwrap();
+        let dir = support::world::dir(fs, parent);
+        String::from_utf8(fs.read(&dir, &Name::new(leaf).unwrap()).unwrap()).unwrap()
+    };
+
+    let world = World::new("[tools]\n");
+    support::world::file(&world.fs, "/home/u/.s.toml", b"a = 1\nb = 2\n", 0o644);
+    let keys = vec![vec!["b".to_owned()]];
+    for (mode, source, content) in [
+        (AdoptMode::Copy, "home/.s.toml", "a = 1\nb = 2\n"),
+        (AdoptMode::Seed, "home/.s.toml", "a = 1\nb = 2\n"),
+        (AdoptMode::Patch(keys), "files/.s.toml", "b = 2\n"),
+    ] {
+        let whole = world.fs.snapshot();
+        let before = whole.effects();
+        run(&whole, "~/.s.toml", &mode).unwrap();
+        let after = whole.effects();
+        let manifest = read(&whole, &format!("{WORKSPACE}/gripsack.toml"));
+        assert!(manifest.contains("~/.s.toml"), "{manifest}");
+        assert!(after > before);
+        for cut in before..after {
+            let fs = world.fs.snapshot();
+            fs.crash_at(cut);
+            run(&fs, "~/.s.toml", &mode).unwrap_err();
+            let fs = fs.kill();
+            run(&fs, "~/.s.toml", &mode).unwrap_or_else(|why| panic!("{mode:?} {cut}: {why:?}"));
+            assert_eq!(
+                read(&fs, &format!("{WORKSPACE}/gripsack.toml")),
+                manifest,
+                "{mode:?} at {cut}"
+            );
+            assert_eq!(read(&fs, &format!("{WORKSPACE}/{source}")), content);
+            assert_eq!(read(&fs, "/home/u/.s.toml"), "a = 1\nb = 2\n");
+        }
+    }
 }

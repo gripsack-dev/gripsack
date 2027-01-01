@@ -60,13 +60,14 @@ This table and the table of arguments and options below are the whole surface; a
 | `doctor` | — | `gc::verify::verify`; with `--repair`, `gc::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
 | `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |
 | `add`, `remove` | project or home | `author::add`, `author::remove` ([authoring.md](authoring.md)) | `Fs`, `Net`, `Spawn` | workspace, store shared |
+| `release` | home | `recover`, `author::release::prepare`, `deploy::release`, `converge`, `Prepared::write` ([authoring.md](authoring.md#release)); no hook runs | `Fs`, `Spawn` | workspace, lifecycle |
 | `adopt` | home | `author::adopt` ([authoring.md](authoring.md)) | `Fs` (workspace only; `FsRead` on `$HOME` and state) | workspace, lifecycle shared |
 | `env` | project, `activate_in`, or home | `workspace::discover`, `resolve`, `env::activate::activation`, `env::activate::render_env` | — (`ENV-7`) | — |
 | `hook` | — | `env::activate::render_hook_init` | — (`Host` only) | — |
 
 No name is reserved. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
-**Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace. On the first `apply --yes`, if there is no home workspace or broken registration and `--home` was not given, discover the nearest project and register it as by `init --home` before applying. An existing home workspace takes precedence over the starting directory.
+**Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `release`, `generations` and `status` always use the home workspace. On the first `apply --yes`, if there is no home workspace or broken registration and `--home` was not given, discover the nearest project and register it as by `init --home` before applying. An existing home workspace takes precedence over the starting directory.
 
 - `workspace::discover` observes through `FsRead` from the root of the filesystem and then calls `workspace::choose`, which sees only a list of booleans (does this ancestor hold the file), whether the home workspace holds one and where it is among the ancestors. Links are followed while a directory is reached, so a workspace is known by a path with no link in it: started in `~/.config/gripsack` or in the repository it links to, a command is in the home workspace, and not in a project. `XDG_CONFIG_HOME` counts when it is an absolute path.
 - With neither a project nor a home workspace the answer is one `E0404` that says how to create either. A start that is not a directory is `E0404` too, also when a home workspace exists.
@@ -145,6 +146,7 @@ No name is reserved. A name earlier versions had (`build`, `why-owns`, `store-ve
 | `plan` | `[ENV]`, `--check`, `--json`, `--rollback [N]` |
 | `apply` | `[ENV]`, `--take-over [PATH]...`, `--json` |
 | `rollback` | `[N]`, `--json` |
+| `release` | `PATH...` |
 | `generations` | `--json` |
 | `status` | `[PATH]`, `--json` |
 | `gc` | `--dry-run`, `--keep N`, `--json` |
@@ -152,9 +154,11 @@ No name is reserved. A name earlier versions had (`build`, `why-owns`, `store-ve
 | `self-update` | `--check`, `--reinstall`, `--version VERSION` |
 | `add` | `-e ENV`, `--name NAME`, `SPEC...` |
 | `remove` | `NAME...` |
-| `adopt` | `-e ENV`, `--copy`, `PATH` |
+| `adopt` | `-e ENV`, one of `--copy`, `--seed`, `--block` and `--patch KEYS`, `PATH` |
 | `env` | `-e ENV`, `--shell SHELL`, `--json` |
 | `hook` | `SHELL` |
+
+`grip detach` is another name of `grip release`.
 
 `-e ENV` is also `--env ENV`; `default` names the default environment. No other option has a second spelling: `-C` and `--yes` have no long or short form. `self-update --reinstall` replaces the installed release with itself and `--version VERSION` installs that release and never an older one; the two are the installer's and come from 0.63. Without `--version`, `self-update` follows the API's `releases/latest`, which never names a pre-release, and refuses one; `--version` may name a pre-release (`1.0.0-rc.2`). Versions are ordered as semver orders them: a pre-release before its release, numeric identifiers as numbers (`rc.2 < rc.10`).
 
@@ -199,7 +203,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write · `E0406` `grip run --declared` asked for a path or a command not declared in the selected environment ([env.md](env.md)) |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` to `E0514`, `W0515` (one line per `apply` with effective UID zero: read-only store modes do not protect it from root writes; [store.md](store.md#running-as-root)), `E0516` an external link names itself or the state directory, `W0517` (`doctor`) an external link's target is not found, `E0518` something stays where a destination, or a directory above it, has to be ([deploy.md](deploy.md)), `E0519` the file at a destination of `patch` cannot be patched ([patch.md](patch.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
-| `E07xx` | Command line | `E0702` invalid tool SPEC or no derived tool name (`grip add`) · `E0703` tool name already declared in the table with a different source, or alike in another layer (`grip add`) · `E0704` `grip remove` names a tool the file does not declare · `E0705` tool is still referenced by `[files]`, `[env]`, `[hooks]` or a launcher (`grip remove`) · `E0706` target table is written in a form `grip` does not edit · `E0707` path cannot be adopted into the home workspace (`grip adopt`) · `E0708` workspace already holds a different file for the adopted path ([authoring.md](authoring.md)) |
+| `E07xx` | Command line | `E0702` invalid tool SPEC or no derived tool name (`grip add`) · `E0703` tool name already declared in the table with a different source, or alike in another layer (`grip add`) · `E0704` `grip remove` names a tool the file does not declare · `E0705` tool is still referenced by `[files]`, `[env]`, `[hooks]` or a launcher (`grip remove`) · `E0706` target table is written in a form `grip` does not edit · `E0707` path cannot be adopted into the home workspace (`grip adopt`) · `E0708` workspace already holds a different file for the adopted path · `E0709` path cannot be released (`grip release`) ([authoring.md](authoring.md)) |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
 
 ## Claims

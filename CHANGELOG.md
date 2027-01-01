@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **`grip release PATH...`** (#925, #949, D-0136), also `grip detach`, stops managing a path and leaves what it shows: a link becomes a plain file, a block loses its markers and keeps its lines, a copy, a seed or some keys stay. The entry leaves `gripsack.toml`, or the file leaves `home/`. What stood there before Gripsack is kept, and `W0512` says where.
+- **`grip adopt` takes back an edited block and edited keys** (#931, #949) into their workspace file. `--seed`, `--block` and `--patch KEYS` adopt a path in that mode, as `--copy` does.
 - **`{ patch = { theme = "dark" } }` owns some keys of a JSON, TOML or INI file** (#948, D-0135) and leaves the rest to its program: comments, order and spacing stay, and no change to another key is drift. Each key gets back what it had when it goes. `{ patch = "PATH" }` reads the keys from a workspace file. A path moves between `patch` and another mode in two applies (`E0519`).
 - **`"seed"` puts a file in place once** (#947, D-0134) and leaves it to its program: no later edit is drift. A file that was there already is never touched. When the entry goes, a file nobody changed goes with it.
 - **`{ absent = true }` keeps a path empty** (#947). What stands there needs `--take-over`, and comes back with all its permission bits on a rollback or when the entry goes.

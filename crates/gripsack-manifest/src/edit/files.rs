@@ -1,6 +1,6 @@
 //! Spec: docs/spec/authoring.md
 //!
-//! `add_file_rules`: short-form entries of one `files` table.
+//! `add_file_rules`: entries of one `files` table.
 
 use super::FileEdit;
 use super::emit::{format_table_header, toml_string, uneditable};
@@ -8,10 +8,34 @@ use super::scan::{Section, detect_newline, scan_lines, scan_sections};
 use super::splice::{apply_edits, detect_alignment, format_aligned_line, insertion_point};
 use super::tables::{check_table_entries_editable, files_table_path, find_named_subtable_syntax};
 use crate::diag::{Code, Diagnostic, FileCode, FileId, Report, WorkspaceCode};
-use crate::names::{Destination, EnvName};
+use crate::names::{Destination, EnvName, RelPath};
 use crate::syntax;
 
-/// Append short-form `"DESTINATION" = "MODE"` entries (such as `"copy"` for
+/// What [`add_file_rules`] writes for a destination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileValue {
+    /// `"copy"`.
+    Copy,
+    /// `"seed"`.
+    Seed,
+    /// `"block"`.
+    Block,
+    /// `{ patch = "PATH" }`.
+    Patch(RelPath),
+}
+
+impl FileValue {
+    fn toml(&self) -> String {
+        match self {
+            FileValue::Copy => toml_string("copy"),
+            FileValue::Seed => toml_string("seed"),
+            FileValue::Block => toml_string("block"),
+            FileValue::Patch(path) => format!("{{ patch = {} }}", toml_string(path.as_str())),
+        }
+    }
+}
+
+/// Append `"DESTINATION" = VALUE` entries (such as `"copy"` for
 /// `grip adopt --copy`) into `[files]` (`env == None`) or
 /// `[environments.ENV.files]`, preserving comments and alignment.
 ///
@@ -25,7 +49,7 @@ pub fn add_file_rules(
     file: FileId,
     text: &str,
     env: Option<&EnvName>,
-    entries: &[(Destination, &str)],
+    entries: &[(Destination, FileValue)],
 ) -> Result<FileEdit, Report> {
     let old_manifest = crate::read(file, text)?;
     let existing_files = match env {
@@ -43,10 +67,10 @@ pub fn add_file_rules(
             }
         },
     };
-    let pending: Vec<(&Destination, &str)> = entries
+    let pending: Vec<(&Destination, String)> = entries
         .iter()
         .filter(|(dest, _)| !existing_files.contains_key(dest))
-        .map(|(dest, mode)| (dest, *mode))
+        .map(|(dest, value)| (dest, value.toml()))
         .collect();
     if pending.is_empty() {
         return Ok(FileEdit {
@@ -69,7 +93,7 @@ pub fn add_file_rules(
     let target_header = format_table_header(&target_path);
     let manual: String = pending
         .iter()
-        .map(|(dest, mode)| format!("{} = {}", toml_string(dest.as_str()), toml_string(mode)))
+        .map(|(dest, value)| format!("{} = {value}", toml_string(dest.as_str())))
         .collect::<Vec<_>>()
         .join("\n");
 
@@ -104,10 +128,9 @@ pub fn add_file_rules(
         let (indent, eq_col) = detect_alignment(text, &lines, sec, target_syntax);
         let (at, prefix) = insertion_point(text, &lines, sec, target_syntax, nl);
         let mut block = String::from(prefix);
-        for (dest, mode) in &pending {
+        for (dest, value) in &pending {
             let key = toml_string(dest.as_str());
-            let val = toml_string(mode);
-            block.push_str(&format_aligned_line(&indent, eq_col, &key, &val));
+            block.push_str(&format_aligned_line(&indent, eq_col, &key, value));
             block.push_str(nl);
         }
         (at, at, block)
@@ -123,12 +146,8 @@ pub fn add_file_rules(
         }
         block.push_str(&target_header);
         block.push_str(nl);
-        for (dest, mode) in &pending {
-            block.push_str(&format!(
-                "{} = {}{nl}",
-                toml_string(dest.as_str()),
-                toml_string(mode)
-            ));
+        for (dest, value) in &pending {
+            block.push_str(&format!("{} = {value}{nl}", toml_string(dest.as_str())));
         }
         (text.len(), text.len(), block)
     };

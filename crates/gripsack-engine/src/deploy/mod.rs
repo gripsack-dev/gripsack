@@ -18,6 +18,7 @@ pub mod keys;
 pub mod observe;
 pub mod origins;
 pub mod overview;
+pub mod release;
 pub mod retained;
 pub mod stage;
 
@@ -34,6 +35,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use commit::{Phase, phase};
+pub use release::{Unreleasable, release};
 pub use stage::{
     Consent, Drifted, Planned, Preview, StageOutcome, listing, preview, stage, stage_observed,
 };
@@ -114,6 +116,11 @@ pub enum DeployError {
     },
     /// `E0519`: the file at a destination of `patch` cannot be patched.
     Unpatched { destination: String, why: Unpatched },
+    /// `E0709`: `grip release` cannot leave this path as it is.
+    Unreleasable {
+        destination: String,
+        why: Unreleasable,
+    },
     /// `E0303`: a whole-directory source tree contains an absolute, escaping,
     /// unresolvable, or cyclic symlink (`#612`).
     UnsafeWholeTree { source: String, why: String },
@@ -157,6 +164,7 @@ impl DeployError {
             Self::ExternalTarget { .. } => "E0516",
             Self::Blocked { .. } => "E0518",
             Self::Unpatched { .. } => "E0519",
+            Self::Unreleasable { .. } => "E0709",
             Self::UnsafeWholeTree { .. } => "E0303",
             Self::InvalidWholePath { .. } => "E0106",
             Self::Launcher { .. } => "E0214",
@@ -205,6 +213,14 @@ impl fmt::Display for DeployError {
                     "`{destination}` cannot go from `{from}` to `{to}` in one step"
                 ),
             },
+            Self::Unreleasable { destination, why } => write!(
+                f,
+                "`{destination}` cannot be released: it is {}",
+                match why {
+                    Unreleasable::Command => "a command of a tool",
+                    Unreleasable::Directory => "a link to a directory",
+                }
+            ),
             Self::PatchSource { path, why } => {
                 write!(f, "`{path}` cannot be used as a patch: {why}")
             }

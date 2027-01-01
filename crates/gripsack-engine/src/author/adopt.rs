@@ -5,15 +5,17 @@
 //! [`gripsack_kernel::adopt::decide`], validates every file and re-checks the
 //! augmented [`gripsack_manifest::home::home_plan`] before the first write,
 //! and writes ONLY inside the home workspace (`home/` or `home.ENV/`, plus
-//! `"~/P" = "copy"` in `gripsack.toml` under `--copy`). Never writes `$HOME`
+//! the entry `--copy`, `--seed`, `--block` or `--patch` asks for in
+//! `gripsack.toml`, and for `--patch` `files/`). Never writes `$HOME`
 //! or `$GRIPSACK_HOME` (`ADOPT-4`, `ADOPT-5`).
 
 mod discover;
 mod observe;
-mod paths;
+mod part;
 mod plan;
 mod write;
 
+use super::paths::{resolve_target_path, strip_under_home};
 use crate::deploy;
 use crate::deploy::stage;
 use crate::lock::driver;
@@ -21,14 +23,14 @@ use crate::port::{Fs, FsRead, Host, Locks, Name};
 use crate::store::Sha256;
 use crate::workspace::{self, MANIFEST, Workspace};
 use discover::collect_home_targets;
-use gripsack_kernel::deploy::Entry;
+use gripsack_kernel::deploy::{Entry, Mode};
 use gripsack_manifest::diag::{
     Code, CommandCode, DeployCode, Diagnostic, Report, Sources, WorkspaceCode, did_you_mean,
 };
-use gripsack_manifest::edit;
+use gripsack_manifest::document::KeyPath;
+use gripsack_manifest::edit::{self, FileValue};
 use gripsack_manifest::home::{self, Leaf};
 use gripsack_manifest::names::{Destination, EnvName, Glob};
-use paths::{resolve_target_path, strip_under_home};
 use plan::{Deciding, PlannedWrite};
 use std::collections::BTreeMap;
 use std::io;
@@ -50,9 +52,11 @@ pub struct AdoptOutcome {
     pub will_link: usize,
     /// Adopted files that will deploy as `copy`.
     pub will_copy: usize,
+    /// Adopted seeds, blocks and patches: the next apply writes nothing there.
+    pub will_stay: usize,
     /// Display prefix of where files were copied (e.g. `home/.config/helix`).
     pub target_prefix: String,
-    /// Whether `gripsack.toml` was edited (for `--copy`).
+    /// Whether `gripsack.toml` was edited (for a mode asked for).
     pub wrote_manifest: bool,
 }
 
@@ -61,7 +65,29 @@ pub struct AdoptRequest<'a> {
     pub start: &'a Path,
     pub raw_path: &'a Path,
     pub env: Option<&'a EnvName>,
-    pub copy_mode: bool,
+    /// The mode asked for; without one a new file is linked, and one that is
+    /// planned keeps its mode.
+    pub mode: Option<AdoptMode>,
+}
+
+/// How an adopted file is to be deployed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdoptMode {
+    Copy,
+    Seed,
+    /// The lines between Gripsack's markers.
+    Block,
+    /// These keys.
+    Patch(Vec<KeyPath>),
+}
+
+impl AdoptMode {
+    fn keys(&self) -> &[KeyPath] {
+        match self {
+            AdoptMode::Patch(keys) => keys,
+            AdoptMode::Copy | AdoptMode::Seed | AdoptMode::Block => &[],
+        }
+    }
 }
 
 /// Copy one regular file or directory tree from `$HOME` into the home workspace
@@ -71,7 +97,7 @@ pub struct AdoptRequest<'a> {
 /// # Errors
 ///
 /// `E0707` (`AdoptRefused`), `E0708` (`AdoptConflict`), `E0402` (unknown `-e ENV`),
-/// `E0706` (uneditable `[files]` table for `--copy`), or any manifest/home-plan/IO error.
+/// `E0706` (uneditable `[files]` table for an entry), or any manifest/home-plan/IO error.
 pub fn adopt<F: Fs, L: Locks>(
     fs: &F,
     ws: &Workspace<F::Dir>,
@@ -140,7 +166,20 @@ pub fn adopt<F: Fs, L: Locks>(
         None => home::HOME_TREE.to_owned(),
         Some(env_name) => format!("{}.{env_name}", home::HOME_TREE),
     };
-    let target_prefix = format!("{layer_prefix}/{rel_under_home}");
+    let layer_suffix = layer_prefix
+        .strip_prefix(home::HOME_TREE)
+        .unwrap_or_default();
+    if matches!(req.mode, Some(AdoptMode::Patch(_)))
+        && !matches!(candidates.as_slice(), [(rel, _)] if *rel == rel_under_home)
+    {
+        return Err(Report::one(
+            Diagnostic::new(
+                Code::Command(CommandCode::AdoptRefused),
+                format!("`~/{rel_under_home}` is not one file, and keys are those of one"),
+            )
+            .help("adopt the keys of one file at a time"),
+        ));
+    }
 
     let writes = Deciding {
         fs,
@@ -149,12 +188,18 @@ pub fn adopt<F: Fs, L: Locks>(
         planned_by_dest,
         current_slots,
         layer_prefix: &layer_prefix,
-        copy_mode: req.copy_mode,
+        layer_suffix,
+        mode: req.mode.as_ref(),
     }
     .writes(&candidates)?;
 
-    // Prepare optional manifest edit for `--copy` rules BEFORE the first write.
-    let manifest_edit = copy_rule_edit(&loaded, req.env, &writes.planned)?;
+    let target_prefix = match writes.planned.as_slice() {
+        [one] => one.ws_rel.to_string(),
+        _ => format!("{layer_prefix}/{rel_under_home}"),
+    };
+
+    // Prepare optional manifest edit for the entries asked for BEFORE the first write.
+    let manifest_edit = rule_edit(&loaded, req.env, &writes.planned)?;
 
     // Pure pre-write `home_plan` validation over the augmented listing (`E0106`, `E0128`, `E0129`).
     let check_manifest = match &manifest_edit {
@@ -187,6 +232,7 @@ pub fn adopt<F: Fs, L: Locks>(
         left_out,
         will_link: 0,
         will_copy: 0,
+        will_stay: 0,
         target_prefix,
         wrote_manifest: false,
     };
@@ -311,25 +357,24 @@ fn declared(loaded: &driver::Loaded, env: Option<&EnvName>) -> Result<(), Report
     Ok(())
 }
 
-/// The manifest with a `copy` rule for each adopted file that needs one.
-fn copy_rule_edit(
+/// The manifest with an entry for each adopted file that needs one.
+fn rule_edit(
     loaded: &driver::Loaded,
     env: Option<&EnvName>,
     planned: &[PlannedWrite],
 ) -> Result<Option<edit::FileEdit>, Report> {
-    let copy_rules: Vec<(Destination, &str)> = planned
+    let rules: Vec<(Destination, FileValue)> = planned
         .iter()
-        .filter(|w| w.add_copy_rule)
-        .map(|w| (w.dest.clone(), "copy"))
+        .filter_map(|w| Some((w.dest.clone(), w.rule.clone()?)))
         .collect();
-    if copy_rules.is_empty() {
+    if rules.is_empty() {
         return Ok(None);
     }
     Ok(Some(edit::add_file_rules(
         loaded.manifest_file,
         &loaded.manifest_text,
         env,
-        &copy_rules,
+        &rules,
     )?))
 }
 
@@ -355,11 +400,12 @@ fn write_files<F: Fs>(
         } else {
             outcome.copied = outcome.copied.saturating_add(1);
         }
-        if write.will_copy {
-            outcome.will_copy = outcome.will_copy.saturating_add(1);
-        } else {
-            outcome.will_link = outcome.will_link.saturating_add(1);
-        }
+        let counted = match write.mode {
+            Mode::Link => &mut outcome.will_link,
+            Mode::Copy => &mut outcome.will_copy,
+            Mode::Seed | Mode::Block | Mode::Patch | Mode::Absent => &mut outcome.will_stay,
+        };
+        *counted = counted.saturating_add(1);
     }
     Ok(())
 }

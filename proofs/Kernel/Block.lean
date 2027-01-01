@@ -18,6 +18,8 @@ Theorems over the Aeneas translation of `gripsack_kernel::block`:
   newline if it lacked one, then the rendered block.
 * `remove_preserves_outside` (K5): a removal keeps exactly the bytes outside
   the scanned blocks.
+* `strip_keeps_content` (`DEP-74`): taking the markers off leaves the content
+  and every byte outside.
 * `upsert_idempotent` (K5): upserting an upsert's output again with the same
   inputs returns it unchanged.
 * `upsert_round_trip`: the output holds exactly one block of the owner, which
@@ -653,6 +655,61 @@ theorem remove_preserves_outside (text owner : Slice U8) (out : alloc.vec.Vec U8
       simp [hnil]
     · rw [splice_ok _ _ _ _ hv]
       simp [Array.to_slice, Std.Array.empty]
+
+
+/-- claim: DEP-74
+Taking the markers off: the text had exactly one block of the owner, and the
+output is the text before it, its content as it stands between the markers, and
+the text after it, each verbatim. -/
+theorem strip_keeps_content (text owner : Slice U8) (out : alloc.vec.Vec U8)
+    (h : block.strip text owner = ok (.Ok (some out))) :
+    ∃ blocks b, block.scan text owner = ok (.Ok blocks) ∧ blocks.val = [b] ∧
+      b.content_start.val ≤ b.content_end.val ∧ b.content_end.val ≤ text.length ∧
+      out.val = text.val.take b.start.val ++
+        text.val.slice b.content_start.val b.content_end.val ++ text.val.drop b.end.val := by
+  unfold block.strip at h
+  rw [bind_eq_ok] at h
+  obtain ⟨r, hscan, h⟩ := h
+  cases r with
+  | Err e => simp at h
+  | Ok blocks =>
+    dsimp only at h
+    simp only [bind_eq_ok, ite_eq_ok] at h
+    obtain ⟨o, ho, h⟩ := h
+    rcases h with ⟨_, h⟩ | ⟨_, h⟩
+    swap
+    · simp at h
+    rcases h with ⟨_, h⟩ | ⟨_, h⟩
+    · simp at h
+    rcases h with ⟨_, h⟩ | ⟨h1, h⟩
+    · simp at h
+    obtain ⟨b1, hb1, h⟩ := h
+    rcases h with ⟨_, h⟩ | ⟨hs, h⟩
+    · simp at h
+    rcases h with ⟨_, h⟩ | ⟨he, h⟩
+    · simp at h
+    obtain ⟨s2, hs2, v, hv, h⟩ := h
+    simp only [Result.ok.injEq, core.result.Result.Ok.injEq, Option.some.injEq] at h
+    subst h
+    have hlen : blocks.val.length = 1 := by
+      simpa using h1
+    obtain ⟨b, hb⟩ := List.length_eq_one_iff.mp hlen
+    have hb1' : b1 = b := by
+      have hx : blocks.val[0]? = some b1 := by
+        simp only [alloc.vec.Vec.index_slice_index] at hb1
+        unfold alloc.vec.Vec.index_usize at hb1
+        split at hb1
+        · exact absurd hb1 fail_not_ok
+        · rename_i y hy
+          simp only [Result.ok.injEq] at hb1
+          subst hb1
+          simpa using hy
+      simpa [hb] using hx.symm
+    subst hb1'
+    have hsl := range_ok hs2
+    refine ⟨blocks, b1, hscan, hb, by scalar_tac, by scalar_tac, ?_⟩
+    rw [splice_ok _ _ _ _ hv]
+    simp [spliceSpec, spliceFrom, hb, hsl, List.slice]
 
 
 /-! ## Idempotence -/

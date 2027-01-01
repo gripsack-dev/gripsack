@@ -21,6 +21,7 @@ use super::generation::{self, Admission, Displaced, Generation, Interned, Slot};
 use super::keys::View;
 use super::observe::{self, Place};
 use super::origins::Origins;
+use super::release::{self, Releases};
 use super::retained::{self, Receipt, Request};
 use super::{ConvergeReport, DeployCaps, DeployError, Layout, Left, Warning};
 use crate::port::{Fs, Name, ObjectId, Permissions, Spawn};
@@ -146,6 +147,8 @@ struct Turn<'g> {
     capture: Option<Request>,
     /// What the switch may replace there.
     admitted: Option<Admission>,
+    /// `grip release`: what the path shows stays.
+    let_go: bool,
 }
 
 impl Turn<'_> {
@@ -207,12 +210,13 @@ pub fn run<F: Fs, S: Spawn>(
     recovered: bool,
     task: Task<'_>,
 ) -> Result<ConvergeReport, DeployError> {
-    let (mut requests, admissions, nonce): (BTreeMap<_, _>, _, _) =
+    let (mut requests, admissions, releases, nonce): (BTreeMap<_, _>, _, _, _) =
         match super::commit::operation(caps.fs, &layout.dir)? {
             Some(super::commit::Pending::Capture {
                 to,
                 captures,
                 admissions,
+                releases,
                 work,
                 ..
             }) if to == entering => (
@@ -221,14 +225,24 @@ pub fn run<F: Fs, S: Spawn>(
                     .map(|r| (r.archive.destination.clone(), r))
                     .collect(),
                 admissions,
+                releases,
                 work,
             ),
-            _ => (BTreeMap::new(), generation::Admissions::new(), None),
+            _ => (
+                BTreeMap::new(),
+                generation::Admissions::new(),
+                Releases::new(),
+                None,
+            ),
         };
     let origins = Origins::of(caps.fs, &layout.dir, from.into_iter().chain(Some(to)))?;
     let released = from
         .cloned()
-        .map(|from| super::stage::released(origins.left(from), to));
+        .map(|from| release::letting_go(origins.left(from), &releases))
+        .map(|from| super::stage::released(from, to));
+    for record in release::records(&releases, entering) {
+        write_record(caps.fs, &layout.displaced, &record)?;
+    }
     for (destination, kept) in released.iter().flat_map(|(_, released)| released) {
         let record = Record {
             destination: destination.clone(),
@@ -267,6 +281,7 @@ pub fn run<F: Fs, S: Spawn>(
             },
             capture: requests.remove(destination),
             admitted: admissions.get(destination).copied(),
+            let_go: releases.contains_key(destination),
         });
         index = index.saturating_add(1);
     }

@@ -109,5 +109,6 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
     Ok(Entering {
         origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
         admissions,
+        ..Entering::default()
     })
 }

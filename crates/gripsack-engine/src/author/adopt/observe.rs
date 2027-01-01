@@ -16,23 +16,38 @@ use gripsack_manifest::names::{Destination, RelPath};
 use std::io;
 use std::path::Path;
 
-/// Observe one candidate target in `$HOME` as a kernel [`Live`] plus its raw
-/// `(bytes, executable, perm)` when it is a regular file.
-#[expect(
-    clippy::type_complexity,
-    reason = "private helper returning kernel Live plus optional regular-file payload"
-)]
+/// A regular file of the user's.
+pub(super) struct Regular {
+    pub(super) bytes: Vec<u8>,
+    pub(super) executable: bool,
+    pub(super) perm: u16,
+}
+
+/// What stands at one candidate target.
+pub(super) struct Found {
+    pub(super) live: Live,
+    /// When it is a regular file.
+    pub(super) file: Option<Regular>,
+}
+
+impl Found {
+    fn without_file(live: Live) -> Self {
+        Self { live, file: None }
+    }
+}
+
+/// Observe one candidate target in `$HOME`.
 pub(super) fn observe_live_target<F: FsRead>(
     fs: &F,
     abs_path: &Path,
     dest: &Destination,
     state_path: Option<&Path>,
-) -> Result<(Live, Option<(Vec<u8>, bool, u16)>), Diagnostic> {
+) -> Result<Found, Diagnostic> {
     let (Some(parent), Some(leaf)) = (abs_path.parent(), abs_path.file_name()) else {
-        return Ok((Live::Other, None));
+        return Ok(Found::without_file(Live::Other));
     };
     let Ok(leaf_name) = Name::new(leaf) else {
-        return Ok((Live::Other, None));
+        return Ok(Found::without_file(Live::Other));
     };
     let parent_dir = workspace::reach(fs, parent)
         .ok()
@@ -45,7 +60,9 @@ pub(super) fn observe_live_target<F: FsRead>(
         })?;
     let meta = match fs.metadata(&parent_dir, &leaf_name) {
         Ok(m) => m,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok((Live::Absent, None)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok(Found::without_file(Live::Absent));
+        }
         Err(err) => {
             return Err(Diagnostic::new(
                 Code::Command(CommandCode::AdoptRefused),
@@ -79,7 +96,14 @@ pub(super) fn observe_live_target<F: FsRead>(
                     content,
                 },
             ));
-            Ok((Live::Node { object, perm }, Some((bytes, executable, perm))))
+            Ok(Found {
+                live: Live::Node { object, perm },
+                file: Some(Regular {
+                    bytes,
+                    executable,
+                    perm,
+                }),
+            })
         }
         ObjectKind::Symlink => {
             // Check whether it is Gripsack's stable link into `$GRIPSACK_HOME/current/home/...`.
@@ -94,60 +118,66 @@ pub(super) fn observe_live_target<F: FsRead>(
                     .is_some_and(|rest| target == sp.join("current/home").join(rest))
             });
             if is_stable {
-                Ok((Live::Stable, None))
+                Ok(Found::without_file(Live::Stable))
             } else {
                 Err(symlink_refusal(fs, &parent_dir, &leaf_name, dest.as_str()))
             }
         }
-        ObjectKind::Dir | ObjectKind::Other => Ok((Live::Other, None)),
+        ObjectKind::Dir | ObjectKind::Other => Ok(Found::without_file(Live::Other)),
     }
 }
 
-/// Compare the existing workspace file at `ws_rel` (if any) against the live regular file.
-pub(super) fn observe_workspace_source<F: FsRead>(
+/// The workspace's file at `path`, with whether it is executable; `None`
+/// when nothing is there.
+///
+/// # Errors
+///
+/// When something else is there, or on the way to it.
+pub(super) fn workspace_file<F: FsRead>(
     fs: &F,
-    ws_dir: &F::Dir,
-    ws_rel: &RelPath,
-    live_file: Option<&(Vec<u8>, bool, u16)>,
-) -> Source {
-    let parts: Vec<&str> = ws_rel.as_str().split('/').collect();
-    let Some((leaf_str, parents)) = parts.split_last() else {
-        return Source::Other;
-    };
+    workspace: &F::Dir,
+    path: &RelPath,
+) -> Result<Option<(Vec<u8>, bool)>, ()> {
+    let parts: Vec<&str> = path.as_str().split('/').collect();
+    let (leaf, parents) = parts.split_last().ok_or(())?;
     let mut current: Option<F::Dir> = None;
     for part in parents {
-        let dir = current.as_ref().unwrap_or(ws_dir);
-        let Ok(name) = Name::new(part) else {
-            return Source::Other;
-        };
-        match fs.open_dir(dir, &name) {
+        let dir = current.as_ref().unwrap_or(workspace);
+        match fs.open_dir(dir, &Name::new(part).map_err(|_| ())?) {
             Ok(next) => current = Some(next),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Source::Absent,
-            Err(_) => return Source::Other,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(()),
         }
     }
-    let dir = current.as_ref().unwrap_or(ws_dir);
-    let Ok(leaf) = Name::new(leaf_str) else {
-        return Source::Other;
-    };
+    let dir = current.as_ref().unwrap_or(workspace);
+    let leaf = Name::new(leaf).map_err(|_| ())?;
     let meta = match fs.metadata(dir, &leaf) {
-        Ok(m) => m,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Source::Absent,
-        Err(_) => return Source::Other,
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
     };
     if meta.kind != ObjectKind::File {
-        return Source::Other;
+        return Err(());
     }
-    let Some((live_bytes, live_exec, _)) = live_file else {
-        return Source::Other;
-    };
-    let Ok(ws_bytes) = fs.read(dir, &leaf) else {
-        return Source::Other;
-    };
-    let ws_exec = meta.permissions.bits() & 0o111 != 0;
-    if ws_bytes == *live_bytes && ws_exec == *live_exec {
-        Source::Same
-    } else {
-        Source::Other
+    let bytes = fs.read(dir, &leaf).map_err(|_| ())?;
+    Ok(Some((bytes, meta.permissions.bits() & 0o111 != 0)))
+}
+
+/// Compare the workspace's file at `path`, if there is one, with the file of
+/// the user's.
+pub(super) fn compared<F: FsRead>(
+    fs: &F,
+    workspace: &F::Dir,
+    path: &RelPath,
+    file: Option<&Regular>,
+) -> Source {
+    match (workspace_file(fs, workspace, path), file) {
+        (Ok(None), _) => Source::Absent,
+        (Ok(Some((bytes, executable))), Some(file))
+            if bytes == file.bytes && executable == file.executable =>
+        {
+            Source::Same
+        }
+        (Ok(Some(_)) | Err(()), _) => Source::Other,
     }
 }

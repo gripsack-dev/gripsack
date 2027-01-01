@@ -56,6 +56,11 @@ impl WorkspaceListing {
         self.leaves.insert(path.into(), leaf);
     }
 
+    /// The listing once the file at `path` is gone.
+    pub(crate) fn without(&mut self, path: &RelPath) {
+        self.leaves.remove(path.as_str().as_bytes());
+    }
+
     /// A directory `home.NAME` at the top of the workspace, by its whole
     /// name.
     pub fn home_dir(&mut self, name: impl Into<Vec<u8>>) {
