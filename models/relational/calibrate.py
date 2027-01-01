@@ -8,8 +8,9 @@
    referee-allow.json says why it stays, and on a law that holds without the model or only
    repeats a clause of it. It makes its own mutants: none are written here.
 
-Needs the Alloy 6.2 command line ($ALLOY, else `alloy` on PATH) and the referee
-($ALLOY_REFEREE, else tools/alloy-referee/referee.py of a tauten checkout beside this one).
+Needs the referee ($ALLOY_REFEREE, else tools/alloy-referee/referee.py of a tauten checkout
+beside this one) and the Alloy 6.2 command line: $ALLOY, else `alloy-capped` beside the referee,
+which starts the `alloy` on PATH under a memory limit, else that `alloy` itself.
 The first step takes minutes and the second hours; its results are cached under --out.
 """
 from __future__ import annotations
@@ -29,13 +30,13 @@ ALLOW = HERE / "referee-allow.json"
 REFEREE = ROOT.parent / "tauten" / "tools" / "alloy-referee" / "referee.py"
 
 
-def check_commands(alloy: str, out: pathlib.Path) -> list[str]:
+def check_commands(alloy: str, solver: list[str], out: pathlib.Path) -> list[str]:
     """Run every command of the model; what does not give what it expects."""
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
     receipt = out / "receipt.json"
     receipt.unlink(missing_ok=True)
     run = subprocess.run(
-        [alloy, "exec", "-f", "-o", str(out), str(MODEL)],
+        [alloy, "exec", "-f", *(["-s", *solver[1:]] if solver else []), "-o", str(out), str(MODEL)],
         env=env, capture_output=True, text=True,
     )
     if not receipt.exists():
@@ -64,20 +65,23 @@ def main() -> int:
                         help="where results go (default: target/alloy)")
     parser.add_argument("--jobs", type=int, default=2, help="Alloy processes of the referee")
     parser.add_argument("--timeout", type=int, default=900, help="seconds for one command")
+    parser.add_argument("--solver", help="SAT solver, as `alloy solvers` lists them")
     parser.add_argument("--commands-only", action="store_true", help="only the first step")
     args = parser.parse_args()
 
-    alloy = os.environ.get("ALLOY") or shutil.which("alloy")
+    referee = pathlib.Path(os.environ.get("ALLOY_REFEREE") or REFEREE)
+    capped = shutil.which(referee.with_name("alloy-capped"))
+    alloy = os.environ.get("ALLOY") or capped or shutil.which("alloy")
     if not alloy:
         parser.error("no Alloy: set $ALLOY or put `alloy` on PATH")
-    referee = pathlib.Path(os.environ.get("ALLOY_REFEREE") or REFEREE)
+    solver = ["--solver", args.solver] if args.solver else []
     if not args.commands_only and not referee.is_file():
         parser.error(f"no referee at {referee}: set $ALLOY_REFEREE")
 
     out = args.out.resolve()
     (out / "base").mkdir(parents=True, exist_ok=True)
     print("The commands of the model", flush=True)
-    wrong = check_commands(alloy, out / "base")
+    wrong = check_commands(alloy, solver, out / "base")
     if wrong:
         print("FAIL\n" + "\n".join(wrong), file=sys.stderr)
         return 1
@@ -88,7 +92,7 @@ def main() -> int:
     status = subprocess.run([
         sys.executable, str(referee), str(MODEL), "--out", str(out / "referee"),
         "--alloy", alloy, "--jobs", str(args.jobs), "--timeout", str(args.timeout),
-        "--allow", str(ALLOW),
+        "--allow", str(ALLOW), *solver,
     ]).returncode
     if status:
         print(f"FAIL: the referee exited with {status} (1: findings, 2: error, 3: inconclusive)",

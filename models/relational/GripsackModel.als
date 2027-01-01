@@ -9,19 +9,22 @@
  * Bounded: every result holds up to the scope of its command, and for this model, not for the
  * shipped code. A trace of N steps is N - 1 commands.
  *
- *   L2           PinsMoveOnlyByUpdate             which pin the lock holds, whatever upstream does
+ *   L2           PinsMoveOnlyByUpdate             a held pin stays, and was offered when it was taken
  *   L6           WithoutInvariantAcrossSwitches   the `without` part, over the exact-undo modes
  *   L7, DEP-20   StrictAndRollbackHonorConsent    what may be replaced without `--take-over`
- *   L7           AllOrNothing                     a refused apply changes nothing
- *   L8           OriginReturns                    what stood there first comes back
+ *   L7           AllOrNothing                     an apply that is not refused enters every path
+ *   L8           OriginReturns                    the file that stood there first comes back
  *   L9           NothingLost                      between whole commands
  *   L12          SeedNeverOverwritesAppEdit       when a seed is written and when it goes
  *   L13, L14     CollectionRespectsLeases         gc, and the objects a rollback needs
- *   #946         TreePathNoFileUnderFile          derived: no step assumes it
+ *   #946         TreePathNoFileUnderFile          no step of a switch assumes it; the user's step and
+ *                                                 the first state do
  *
- * The adversary is a user or a program that creates, replaces or removes any file the filesystem
- * lets it, between any two commands, and an upstream that offers anything at any moment. The
- * runs `Attack*` make each attempt and show what comes of it.
+ * The adversary is a user or a program that creates, replaces or removes one file at a time,
+ * wherever the filesystem lets it, between any two commands, and an upstream that offers anything
+ * at any moment. Each run `Attack*` shows that one scenario can be reached. Where the scenario is
+ * an attempt that succeeds, the run asks for its result; where it is an attempt that is refused,
+ * the run asks that nothing but the guard it is about stands in the way.
  *
  * Not modelled:
  *   - L1, layers and `-e L1,L2`: proved in Lean over the kernel (MACH-14, MACH-15, OVR-2 to
@@ -30,21 +33,31 @@
  *   - L9: a crash, a power loss, or an edit while a switch runs. A switch is one step here
  *     (proofs/Model/, Splice.tla, deploy_crash.rs). Nor is it checked that what is kept is
  *     reported.
- *   - L2: a settled lock needs no network, and lock bytes do not depend on the host.
+ *   - L2: a settled lock needs no network, and lock bytes do not depend on the host. Every spec
+ *     here stays declared: the lock drops the pin of a declaration that left the file.
  *   - L12: everything but `seed`.
- *   - `block`, `patch`, `release`, permission bits, two spellings of a path, an empty directory
- *     and the directories Gripsack made.
- *   - Pruned generations (`gc --keep`), the locks of processes (Launch.tla), and `E0508`: no
- *     object is damaged or removed but by `gc`.
+ *   - A re-apply of an unchanged manifest (deploy.md, settle == Repair), the most common command:
+ *     `Apply` here always writes a new generation. The repair puts back what it displaced before
+ *     without asking, so the laws of consent would not hold of it as they stand. Open question
+ *     #988.
+ *   - `--take-over PATH`: consent here is to all that comes, or to nothing.
+ *   - `block`, `patch`, `release`, permission bits, two spellings of a path, an empty directory,
+ *     a socket or a device, and the directories Gripsack made.
+ *   - Pruned generations (`gc --keep`, and the pruning that `apply` does), the locks of processes
+ *     (Launch.tla), and `E0508`: no object is damaged or removed but by `gc`.
  *   - L3, L4, L5, L10, L11, L15.
+ *
+ * Where the code does something else:
+ *   - A file that is exactly the origin of its path, put back by hand at a managed path, is an edit
+ *     here, as D-0132 says: a strict apply refuses it and a rollback leaves it. The code replaces
+ *     it in both cases, without `--take-over`. The owner decides which is right: #988.
  *
  * Where the contracts leave room:
  *   - A tree named by the lock alone is no root of gc (gc.md has no such root): `sync` fetches
  *     it again, under the digest of the pin. So nothing here links pins to the store.
- *   - A directory that was taken over returns when its path is let go, as the lens RFC says of
- *     the exact-undo modes. deploy.md and D-0088 keep it aside for the user instead.
- *   - A file of the user's above an `absent` path is refused like one above any destination;
- *     deploy.md does not say.
+ *   - A file of the user's above an `absent` path. deploy.md does not say whether it is in the way.
+ *     The code accepts the entry and writes nothing, and so does the model. The owner is asked to
+ *     confirm it.
  *
  * Run: python3 models/relational/calibrate.py
  */
@@ -67,8 +80,6 @@ sig Path {
   var origin: lone Digest,
   // What Gripsack wrote at a seed (`seeds` in the ledger, DEP-66).
   var seeded: lone Digest,
-  // What stood here when a path above was taken over as a directory.
-  var covered: lone Digest,
   // `roots/displaced/`: only the user removes a record, and no command does.
   var records: set Digest
 }
@@ -161,12 +172,14 @@ fun entering: lone Gen { Now = Unmanage implies none else Arg }
 fun coming: set Path { entering.mode.Mode }
 fun comingExact: set Path { entering.mode.(Mode - Seed) }
 
-// The paths that leave and are put back as they were: `own` or absent (the decision table).
-fun undone: set Path { { p: managed - coming | Untouched[p] } }
+// The paths that leave, and those that are put back as they were: `own` or absent (the decision
+// table).
+fun leaving: set Path { managed - coming }
+fun undone: set Path { { p: leaving | Untouched[p] } }
 
 // The home once they are.
 fun between: Path -> Digest {
-  (Path - undone - below[undone]) <: live + undone <: origin + below[undone] <: covered
+  (Path - undone) <: live + undone <: origin
 }
 
 // Needs no consent: nothing is there, Gripsack's own, or the very bytes that come (#921).
@@ -195,11 +208,14 @@ pred Admitted {
   // An apply writes a generation of its own; a rollback enters one that is written.
   Now in Apply + TakeOver => Arg not in Committed
   Now = Rollback => Arg in Committed
-  // E0518: a file where a directory has to be. Only an origin that returns gives way, and only
-  // to `--take-over`.
-  all x: above[coming] | some x.between => Now = TakeOver and x in undone + below[undone]
-  // E0518: a path that leaves and would still be there, inside a destination that comes.
-  Now != TakeOver => no (below[coming] & (managed + below[undone])).between
+  // E0518: a path that leaves and would still be there, above what comes. Only an origin that
+  // returns gives way, and only to `--take-over`.
+  all x: leaving & above[coming] | some x.between => Now = TakeOver and x in undone
+  // E0518: a file of the user's where a directory has to be. Nothing is made for an absent path.
+  no (above[coming - entering.mode.Absent] - leaving).between
+  // E0518: a path that leaves and would still be there, or the user's directory in its place,
+  // inside what comes.
+  Now != TakeOver => no (inside + below[inside]).between
   // E0501, E0506: drift and foreign files.
   Now = Apply => comingExact in entered
 }
@@ -210,24 +226,29 @@ fun kept: set Path { Had & coming }
 // Managed, never Gripsack's, and now the entry's bytes: as good as its own.
 fun adopted: set Path { { p: entered & managed - Had | some p.between and p.between in p.wrote } }
 
+// Leaves from inside a destination that comes.
+fun inside: set Path { leaving & below[coming] }
+// Put back, and in the way of what is below it.
+fun yielding: set Path { undone & above[coming] }
+
 pred Switch {
   Current' = entering
   Committed' = Committed + entering
   Now in Apply + TakeOver => displaced' = displaced + entering -> origin'
   Now in Rollback + Unmanage => displaced' = displaced
-  live' = (Path - written - below[entered] - above[coming]) <: between + written <: entering.target
+  live' = (Path - written - below[entered] - yielding) <: between + written <: entering.target
   Had' = kept + sown + (entered - adopted)
   origin' = kept <: origin + (entered - adopted - kept) <: between
   seeded' = sown <: entering.target + ((kept & entering.mode.Seed) - sown) <: wrote
-  covered' = below[kept] <: covered + below[entered - kept] <: between
   records' = records
     // could not be put back
-    + (((managed - coming - undone) <: origin + below[managed - coming - undone] <: covered) - live)
+    + ((leaving - undone) <: origin - live)
     // an origin that gave way to what is below it
-    + above[coming] <: between
-    // an edit that a second take-over evicts, and a directory in its place
+    + yielding <: between
+    // an edit that a second take-over evicts
     + (entered & kept) <: (between - wrote - entering.target - origin)
-    + below[entered & kept] <: between
+    // what was in a directory that is taken over: it is kept aside and does not return (D-0088)
+    + below[entered] <: between
 }
 
 // ============================================================================
@@ -242,7 +263,6 @@ pred HomeStays {
 pred LedgerStays {
   origin' = origin
   seeded' = seeded
-  covered' = covered
   records' = records
   Had' = Had
   displaced' = displaced
@@ -259,7 +279,7 @@ pred EditStep {
   LedgerStays
 }
 
-fun ledger: set Digest { Path.(origin + covered + records) }
+fun ledger: set Digest { Path.(origin + records) }
 
 // What `gc` keeps (gc.md). A pin of the lock is not among it: what it names is fetched again.
 fun roots: set Digest {
@@ -277,9 +297,12 @@ pred StoreStep {
 
 pred LockStep {
   all plat: Platform, s: Spec {
-    Now = Lock and no plat.pins[s] => plat.pins'[s] in plat.upstream[s]
-    Now = Update and s in Named => plat.pins'[s] in plat.upstream[s] or plat.pins'[s] = plat.pins[s]
-    not (Now = Lock and no plat.pins[s]) and not (Now = Update and s in Named)
+    // what the lock lacks is resolved, by `update` of another tool as well
+    Now in Lock + Update and no plat.pins[s] => plat.pins'[s] in plat.upstream[s]
+    // what is found takes the place of the pin; nothing found changes nothing
+    Now = Update and s in Named and some plat.pins[s]
+      => plat.pins'[s] = plat.pins[s] or some plat.pins'[s] & plat.upstream[s]
+    not (Now in Lock + Update and no plat.pins[s]) and not (Now = Update and s in Named)
       => plat.pins'[s] = plat.pins[s]
   }
 }
@@ -290,7 +313,7 @@ fact Traces {
   no Current
   no Committed
   no Had
-  no origin + seeded + covered + records
+  no origin + seeded + records
   no displaced
   no leases
   no pins
@@ -317,31 +340,39 @@ pred Shows[p: Path] {
   no (above[p] + below[p]).live
 }
 
-// L8. A path that is no longer managed shows what stood there when Gripsack took it, however
-// often it was updated, edited and taken over again, or rolled back in between.
+// L8. A path that Gripsack took, and that then showed its entry, shows when it is let go what stood
+// there when it was taken, whatever was updated, edited, taken over again or rolled back in between.
+// The checked scope has two generations, so at most two applies. Taken is the first switch after
+// which the path shows its entry: a rollback may have left a file there before.
+// A directory is not covered. What was in one that is taken over goes to a record and does not
+// return (deploy.md, D-0088): NothingLost has it.
+fun taken: set Path {
+  { q: Path | Now in switching and after Shows[q]
+      and ((q in exact and q.live != q.(Current.target)) since Users[q]) }
+}
+
 assert OriginReturns {
-  always all p: Path {
-    let taken = { q: p | Users[q] and after Shows[q] } |
-    (Shows[p] and after (Users[p] and no below[p] & managed)
-     and (p in exact since some taken))
+  always all p: Path |
+    (Shows[p] and after (Users[p] and no below[p] & managed) and (p in exact since p in taken))
       => all x: Digest |
-        (after x in p.live) iff (p in exact since (some taken and x in p.live))
-  }
+        (after x in p.live) iff (p in exact since (p in taken and x in p.live))
   // what Gripsack wrote is never taken for what was there before it (DEP-59)
   always all p: Path | no p.(origin' - origin) & p.wrote
 }
 
-// L6. What the home would be without Gripsack: the constant complement of the exact-undo modes.
+// L6. What the files of the home would be without Gripsack: the constant complement of the
+// exact-undo modes. Not a law of consent, nor of a directory that is taken over.
 fun without: Path -> Digest {
-  (Path - Had - below[Had]) <: live + Had <: origin + below[Had] <: covered
+  (Path - Had - below[Had]) <: live + Had <: origin
 }
 
 assert WithoutInvariantAcrossSwitches {
   always (Now in switching => all p: Path {
     // an edit at a path that leaves stays, in place of the origin (NothingLost has the origin)
     (no x: (p + above[p]) & managed - managed' | not Untouched[x])
-    // an origin that gives way to what comes below it, with consent
-    and not (Now = TakeOver and p in above[managed'])
+    // with consent, an origin gives way to what comes below it, and a directory to what comes
+    // over it
+    and not (Now = TakeOver and p in above[managed'] + below[managed'])
     // a path Gripsack never had, where the user wrote the entry's own bytes
     and not (p in exact - Had and some p.live and p.live in p.wrote)
       => p.without' = p.without
@@ -349,19 +380,22 @@ assert WithoutInvariantAcrossSwitches {
 }
 
 // L9. Whatever a command removes or replaces was Gripsack's own or survives: in the home, as an
-// origin, under what covers it or in a record; and what the ledger names can be read.
+// origin or in a record. Bytes equal to the entry count as Gripsack's, also at a path that a
+// rollback left alone and where the user wrote them: such a file goes without a record (#989).
+// That what the ledger names can be read is CollectionRespectsLeases.
 assert NothingLost {
   always all p: Path {
-    p.(origin + covered + records) in p.(live' + origin' + covered' + records')
-    Now != Edit => p.live - p.wrote in p.(live' + origin' + covered' + records')
-    p.(origin + covered + records).*refs in Store
+    p.(origin + records) in p.(live' + origin' + records')
+    Now != Edit => p.live - p.wrote in p.(live' + origin' + records')
     // and a record is of the user's, and of nothing that is an origin or in its place again
-    p.(records' - records) in p.(live - wrote + origin + covered) - p.origin' - (p - managed').live'
+    p.(records' - records) in p.(live - wrote + origin) - p.origin' - (p - managed').live'
   }
 }
 
 // L7, DEP-20. Without `--take-over` nothing of the user's is replaced, but for the very file
-// that the generation of a rollback displaced when it was written.
+// that the generation of a rollback displaced when it was written. So for an apply of a new
+// generation and a rollback, in the model. The code also replaces an origin that the user put back
+// by hand (#988).
 assert StrictAndRollbackHonorConsent {
   // a strict apply changes no file that is not Gripsack's
   always all p: Path |
@@ -372,11 +406,11 @@ assert StrictAndRollbackHonorConsent {
       => p.live' = p.live
   // what comes back when a path is let go is there afterwards, and not under what comes
   always all p: managed - managed' |
-    Now in switching - TakeOver and Untouched[p]
-      => p.live' = p.origin and all q: below[p] - managed' | q.live' = q.covered
-  // nothing that is let go stays above or below what comes (E0518)
-  always all p: managed - managed' + (covered - covered').Digest |
-    Now in switching - TakeOver and some p.live' => no (above[p] + below[p]) & managed'
+    Now in switching - TakeOver and Untouched[p] => p.live' = p.origin
+  // nothing that is let go stays above what comes, nor inside it, where the user may have made a
+  // directory of it (E0518)
+  always all p: managed - managed' | Now in switching - TakeOver and some p.live' => no below[p] & managed'
+  always all p: (managed - managed') & below[managed'] | Now in switching - TakeOver => no (p + below[p]).live'
   // consent is to what stands at a path that comes or inside it, not above it (D-0133)
   always all p: Path |
     Now in switching and some p.live - p.wrote - p.live' => p in managed' + below[managed']
@@ -391,16 +425,22 @@ assert StrictAndRollbackHonorConsent {
       => (after Shows[p])
 }
 
-// L7. An apply is refused and changes nothing, or the whole home is the generation's.
+// L7. An apply is refused and changes nothing, or the whole home is the generation's: every path
+// shows its entry, but for a seed that found something and an absent path below a file of the
+// user's, where nothing can be. Paths that are let go are not in it.
+// The first half is how a refusal is written in this model (`HomeStays`); the second is the law.
 assert AllOrNothing {
   always (Now in Apply + TakeOver and Current' = Current
-    => live' = live and origin' = origin and covered' = covered and records' = records)
+    => live' = live and origin' = origin and records' = records)
   always (Now in Apply + TakeOver and Current' != Current
-    => all p: managed' | (after Shows[p]) or (p not in exact' and some (p + below[p]).live'))
+    => all p: managed' | (after Shows[p])
+         or (p not in exact' and some (p + below[p]).live')
+         or (p.(Current'.mode) = Absent and no (p + below[p]).live'))
 }
 
-// L12. A seed is written where nothing is, and only there; it goes when Gripsack wrote it and
-// nobody changed it, and only then.
+// L12. A seed is written where nothing is, or over Gripsack's own link, and only there. When its
+// path is let go it goes if Gripsack made the file and it is as it was made; one that was changed
+// and one that was found stay.
 pred Seeded[p: Path] { p.(Current.mode) = Seed }
 
 assert SeedNeverOverwritesAppEdit {
@@ -409,7 +449,7 @@ assert SeedNeverOverwritesAppEdit {
       => p.live' = p.live
   // nothing is there, the user removed the seed, or Gripsack's own link was there
   always all p: Path |
-    Now in switching and Current' != Current and (after Seeded[p]) and no p.covered
+    Now in switching and Current' != Current and (after Seeded[p])
     and (no p.live or (p.(Current.mode) = Link and p.live in p.wrote))
       => p.live' = p.(Current'.target) or some below[p].live'
   // Gripsack made the file, and it is as it was made
@@ -417,6 +457,12 @@ assert SeedNeverOverwritesAppEdit {
     ((Seeded[p] and x in p.live) since (Users[p] and no p.live and after (Seeded[p] and x in p.live)))
     and after (Users[p] and no below[p] & managed) and Now in switching
       => no p.live'
+  // Gripsack made the file, and it is not as it was made
+  always all p: Path, x: p.live, y: Digest - x |
+    ((Seeded[p] and not (Now in switching and no p.live and after some p.live))
+      since (Now in switching and no p.live and after (Seeded[p] and y in p.live)))
+    and after (Users[p] and no below[p] & managed) and Now in switching
+      => p.live' = x
   // Gripsack found a file, equal to the seed or not
   always all p: Path |
     ((Seeded[p] and some p.live) since (Users[p] and some p.live and after Seeded[p]))
@@ -425,32 +471,38 @@ assert SeedNeverOverwritesAppEdit {
 }
 
 // #946. Nothing is ever below a file: in the home, and when what leaves is gone and nothing has
-// come yet. No step assumes it.
+// come yet. No step of a switch assumes it; `EditStep` and the first state do, as the filesystem
+// does.
 assert TreePathNoFileUnderFile {
   always Tree[live]
   always (Now in switching and Current' != Current => Tree[between])
 }
 
-// L2. A pin is what upstream offered when the lock first had the spec, or when an update that
-// named it last found something, whatever upstream offers since.
+// L2. A held pin is what upstream offered when the lock first had the spec, or when an update that
+// named it last changed it, whatever upstream offers since. And no command drops a pin. Together:
+// no command but an `update` that names a spec changes its pin.
 assert PinsMoveOnlyByUpdate {
   always all plat: Platform, s: Spec, x: plat.pins[s] |
     before ((not (Now = Update and s in Named and plat.pins'[s] != plat.pins[s]))
       since (x in plat.upstream[s]
-             and ((Now = Lock and no plat.pins[s]) or (Now = Update and s in Named))))
+             and ((Now in Lock + Update and no plat.pins[s]) or (Now = Update and s in Named))))
+  always all plat: Platform, s: Spec | (once some plat.pins[s]) => some plat.pins[s]
 }
 
-// L13, L14. Collection takes nothing that a lease, a file kept for the user or a retained
-// generation reaches: a rollback finds every object of its generation (E0508 cannot happen).
+// L13, L14. The store has everything that a lease, a file kept for the user or a generation
+// reaches, whatever was collected: a rollback finds every object of its generation, and gc alone
+// does not bring about E0508.
 assert CollectionRespectsLeases {
   always all h: Holder | h.leases.*refs in Store
   always all g: Committed | Path.(g.target + g.displaced).*refs in Store
+  always Path.(origin + records).*refs in Store
 }
 
 // ============================================================================
 // 7. Attacks
 //
-// Each run makes the attempt and shows what comes of it.
+// Each run shows that one scenario can be reached. An attempt that succeeds is seen by its result,
+// and one that is refused by the state it is made in, where only the guard it is about refuses.
 // ============================================================================
 
 // The user replaces the file between two generations; the older one knows only the first file.
@@ -477,13 +529,14 @@ pred AttackSecondTakeOver {
   }
 }
 
-// A strict apply over a file of the user's, and over an edit of a managed one.
+// A strict apply over a file of the user's, and over an edit of a managed one. Both generations
+// are new and nothing else is in the way.
 pred AttackStrictApply {
   some p: Path, disj x, y: Digest {
-    p.live = x and Now = Apply and p in comingExact and x not in p.(entering.target)
+    live = p -> x and Now = Apply and Arg not in Committed and p = coming and p in comingExact and x not in p.(entering.target)
     and after (p.live = x and no Current and Now = TakeOver
     and after (Shows[p] and Now = Edit
-    and after (p.live = y and y not in p.wrote and Now = Apply and p in comingExact and y not in p.(entering.target)
+    and after (live = p -> y and y not in p.wrote and Now = Apply and Arg not in Committed and p = coming and p in comingExact and y not in p.(entering.target)
     and after (p.live = y and p in Had))))
   }
 }
@@ -512,53 +565,57 @@ pred AttackRollback {
 
 // A rollback over an edit of a managed path: it goes on and leaves the edit.
 pred AttackRollbackOverEdit {
-  some disj p, q: Path, y: Digest {
-    no live and Now = Apply
-    and after (Shows[p] and Now = Apply
-    and after (Shows[p] and Shows[q] and Now = Edit
-    and after (p.live = y and y not in p.wrote and Now = Rollback
-      and p + q in comingExact and y not in p.(entering.target) and q.wrote != q.(entering.target)
-    and after (p.live = y and Shows[q]))))
+  some disj p, q: Path, y: Digest, old: Gen {
+    no live and Now = Apply and Arg = old
+    and after (Current = old and Shows[p] and Now = Apply
+    and after (Current != old and Shows[p] and Shows[q] and Now = Edit
+    and after (p.live = y and y not in p.wrote and Now = Rollback and Arg = old
+      and p + q in comingExact and y not in p.(old.target) and q.wrote != q.(old.target)
+    and after (Current = old and p.live = y and Shows[q]))))
   }
 }
 
-// The origin of a path that leaves would stand where a directory has to be. Refused; with
-// consent it gets a record.
+// The origin of a path that leaves would stand where a directory has to be. A strict apply of a
+// new generation that could enter everything else is refused; with consent the origin gets a record.
 pred AttackOriginInTheWay {
   some a, q: Path, x: Digest {
-    q.parent = a and a.live = x and Now = TakeOver and a in comingExact
-    and after (Shows[a] and Now = Apply and q in comingExact
+    q.parent = a and live = a -> x and Now = TakeOver and a in comingExact
+    and after (Shows[a] and Now = Apply and Arg not in Committed and q = coming and q in entered
     and after (Shows[a] and Now = TakeOver and q in comingExact
     and after (Shows[q] and no a.live and x in a.records)))
   }
 }
 
-// The same inside a directory that comes as one link, on a strict apply and on a rollback.
+// The same inside a directory that comes as one link, on a rollback to a generation that was
+// written, and with nothing else there.
 pred AttackOriginInside {
   some a, q: Path, x: Digest {
-    q.parent = a and q.live = x and Now = TakeOver and a in comingExact
-    and after (Shows[a] and q.covered = x and Now = TakeOver and q in comingExact
-    and after (Shows[q] and q.origin = x and Now = Rollback and a in comingExact
-    and after (Shows[q] and Now = Unmanage
-    and after (q.live = x))))
+    q.parent = a and no live and Now = Apply and a in comingExact
+    and after (Shows[a] and Now = Unmanage
+    and after (no live and Now = Edit
+    and after (live = q -> x and Now = TakeOver and q in comingExact
+    and after (Shows[q] and q.origin = x and Now = Rollback and Arg in Committed and a = coming
+    and after (Shows[q] and no a & managed and Now = Unmanage
+    and after (q.live = x))))))
   }
 }
 
 // Nobody consents to replace a file by naming what is below it (D-0133).
 pred AttackTakeOverFromBelow {
   some a, q: Path, x: Digest {
-    q.parent = a and a.live = x and Now = TakeOver and q in comingExact
+    q.parent = a and live = a -> x and Now = TakeOver and q = coming and q in comingExact and q.(entering.mode) != Absent
     and after (a.live = x and no Current and no a.records)
   }
 }
 
-// A directory of the user's is taken over whole and returns.
+// A directory of the user's: a strict apply of a new generation leaves it, a take-over moves it
+// aside, and it does not return when its path is let go (D-0088).
 pred AttackDirectory {
   some a, q: Path, x: Digest {
-    q.parent = a and q.live = x and Now = Apply and a in comingExact
+    q.parent = a and live = q -> x and Now = Apply and Arg not in Committed and a = coming and a in comingExact
     and after (q.live = x and no Current and Now = TakeOver
-    and after (Shows[a] and Now = Unmanage
-    and after (q.live = x)))
+    and after (Shows[a] and x in q.records and Now = Unmanage
+    and after (no live and no Current and x in q.records)))
   }
 }
 
@@ -573,24 +630,60 @@ pred AttackDirectoryOverManaged {
   }
 }
 
-// Something appears where a path is kept absent, or its parent becomes a file.
+// The parent of a path that is kept absent becomes a file.
 pred AttackAbsent {
   some a, q: Path, disj x, y: Digest {
     q.parent = a and q.live = x and Now = TakeOver and q.(entering.mode) = Absent
     and after (Shows[q] and no live and Now = Edit
     and after (a.live = y and Now = Unmanage
-    and after (a.live = y and x in q.records)))
+    and after (a.live = y and no Current and x in q.records)))
   }
 }
 
-// An application rewrites its seed: no apply touches it, and it stays when its entry goes.
+// The user makes a directory of a path that both generations have: it is drift, and the rollback
+// goes on and leaves it.
+pred AttackDirectoryOnRollback {
+  some a, q: Path, old: Gen {
+    q.parent = a and Now = Apply and Arg = old
+    and after (Current = old and Shows[a] and Now = Apply
+    and after (Current != old and Shows[a] and Now = Edit
+    and after (no live and Now = Edit
+    and after (some q.live and Now = Rollback and Arg = old and a in comingExact
+    and after (Current = old and some q.live)))))
+  }
+}
+
+// Something appears at a path that is kept absent: a strict apply of a new generation leaves it, a
+// take-over moves it to a record, and what stood there first returns.
+pred AttackAbsentAppears {
+  some q: Path, disj x, y: Digest, disj first, second: Gen {
+    live = q -> x and Now = TakeOver and Arg = first and q.(first.mode) = Absent
+    and after (Shows[q] and Now = Edit
+    and after (live = q -> y and Now = Apply and Arg = second and q = coming and q.(second.mode) = Absent
+    and after (q.live = y and Current = first and Now = TakeOver and Arg = second
+    and after (Shows[q] and Current = second and y in q.records and Now = Unmanage
+    and after (q.live = x)))))
+  }
+}
+
+// A path is to be absent and the user has a file above it: accepted, and the file stays.
+pred AttackAbsentBelowFile {
+  some a, q: Path, x: Digest {
+    q.parent = a and a.live = x and Now = Apply and q.(entering.mode) = Absent
+    and after (a.live = x and some Current and no records and Now = Unmanage
+    and after (a.live = x and no Current))
+  }
+}
+
+// An application rewrites its seed: a take-over of a generation whose seed is another file goes
+// through and leaves it, and it stays when its entry goes.
 pred AttackSeed {
-  some p: Path, disj v, w: Digest {
+  some p: Path, disj v, w: Digest, other: Gen {
     no live and Now = Apply and p in sown
-    and after (Seeded[p] and p.live = v and Now = Edit
-    and after (p.live = w and Now = TakeOver and p in coming - comingExact
-    and after (Seeded[p] and p.live = w and Now = Unmanage
-    and after (p.live = w))))
+    and after (Seeded[p] and p.live = v and Current != other and Now = Edit
+    and after (p.live = w and Now = TakeOver and Arg = other and p.(other.mode) = Seed and p.(other.target) != w
+    and after (Current = other and p.live = w and Now = Unmanage
+    and after (no Current and p.live = w))))
   }
 }
 
@@ -625,14 +718,15 @@ pred AttackCollection {
   }
 }
 
-// gc between two generations: the one left behind keeps what a rollback to it needs.
+// gc between two generations: the one left behind keeps what a rollback to it needs. No object
+// refers to another and the new generation does not use the old file, so nothing keeps it by chance.
 pred AttackCollectionBeforeRollback {
-  some p: Path, disj x, v, w: Digest {
-    p.live = x and Now = TakeOver
-    and after (p.live = v and Now = Apply
-    and after (p.live = w and w != v and Now = Gc
-    and after (v + x in Store and Now = Rollback and p in comingExact
-    and after (p.live = v))))
+  some p: Path, disj x, v, w: Digest, old: Gen {
+    no refs and live = p -> x and Now = TakeOver and Arg = old
+    and after (Current = old and p.live = v and Now = Apply
+    and after (Current != old and p.live = w and v not in Path.(Current.target) and Now = Gc
+    and after (v + x in Store and Now = Rollback and Arg = old
+    and after (Current = old and p.live = v))))
   }
 }
 
@@ -640,15 +734,15 @@ pred AttackCollectionBeforeRollback {
 // 8. Commands
 // ============================================================================
 
-check OriginReturns for 3 but 2 Path, 2 Gen, 4 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
-check WithoutInvariantAcrossSwitches for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
-check NothingLost for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
-check StrictAndRollbackHonorConsent for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
-check AllOrNothing for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
-check SeedNeverOverwritesAppEdit for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
+check OriginReturns for 3 but 3 Path, 2 Gen, 4 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check WithoutInvariantAcrossSwitches for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check NothingLost for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check StrictAndRollbackHonorConsent for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
+check AllOrNothing for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check SeedNeverOverwritesAppEdit for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
 check TreePathNoFileUnderFile for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
 check PinsMoveOnlyByUpdate for 3 but 1 Path, 1 Gen, 1 Digest, 2 Platform, 2 Spec, 3 Pin, 7 steps expect 0
-check CollectionRespectsLeases for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check CollectionRespectsLeases for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
 
 run AttackStaleOrigin for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 8 steps expect 1
 run AttackSecondTakeOver for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
@@ -657,11 +751,14 @@ run AttackEqualBytes for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pi
 run AttackRollback for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 8 steps expect 1
 run AttackRollbackOverEdit for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
 run AttackOriginInTheWay for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 5 steps expect 1
-run AttackOriginInside for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackOriginInside for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 1
 run AttackTakeOverFromBelow for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 3 steps expect 1
 run AttackDirectory for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 5 steps expect 1
 run AttackDirectoryOverManaged for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackDirectoryOnRollback for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
 run AttackAbsent for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 5 steps expect 1
+run AttackAbsentAppears for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackAbsentBelowFile for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 3 steps expect 1
 run AttackSeed for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
 run AttackEqualSeed for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 4 steps expect 1
 run AttackUpstream for 3 but 1 Path, 1 Gen, 1 Digest, 1 Platform, 2 Spec, 2 Pin, 6 steps expect 1
