@@ -65,7 +65,9 @@ def main() -> int:
                         help="where results go (default: target/alloy)")
     parser.add_argument("--jobs", type=int, default=2, help="Alloy processes of the referee")
     parser.add_argument("--timeout", type=int, default=900, help="seconds for one command")
-    parser.add_argument("--solver", help="SAT solver, as `alloy solvers` lists them")
+    parser.add_argument("--solver", help="SAT solver, as `alloy solvers` lists them. lingeling.parallel takes a "
+                        "fraction of the default's time, and leaves its files in the system's "
+                        "temporary directory")
     parser.add_argument("--commands-only", action="store_true", help="only the first step")
     args = parser.parse_args()
 
