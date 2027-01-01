@@ -1,6 +1,6 @@
 # Contributing to Gripsack
 
-**Suspected vulnerability?** Follow [SECURITY.md](SECURITY.md) to report it privately. Do not put security details in a public issue or PR.
+**Found a fault?** This is a personal project with one maintainer and user. Report any fault, including one that breaks a stated guarantee, as an ordinary issue with the input that triggers it. Never paste a real secret into an issue; use an invented value.
 
 ## Before writing code
 
