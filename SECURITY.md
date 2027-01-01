@@ -5,14 +5,15 @@
 Only the latest `core-vX.Y.Z` release receives fixes. Gripsack is pre-1.0 and
 Linux/WSL x86_64 only.
 
-## Reporting a vulnerability
+## Reporting a fault
 
-Report privately through GitHub's
-[security advisory form](https://github.com/gripsack-dev/gripsack/security/advisories/new).
-Please do not open a public issue.
+This is a personal project with one maintainer and user. Report any fault,
+including one that breaks a stated guarantee, as an ordinary
+[issue](https://github.com/gripsack-dev/gripsack/issues/new/choose).
 
-Include the `grip --version` output, the steps to reproduce, and what an attacker
-gains. You will get an acknowledgement within a week.
+Include the `grip --version` output, the steps and input that trigger it, and
+what you expected. Never paste a real secret into an issue; use an invented
+value.
 
 ## Scope
 

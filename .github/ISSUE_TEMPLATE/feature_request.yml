@@ -4,7 +4,7 @@ labels: ["enhancement", "needs-triage"]
 body:
   - type: markdown
     attributes:
-      value: "For a vulnerability, use [private reporting](https://github.com/gripsack-dev/gripsack/blob/main/SECURITY.md), not this form."
+      value: "For a fault, use a [bug report](https://github.com/gripsack-dev/gripsack/issues/new?template=bug_report.yml), not this form."
   - type: textarea
     id: problem
     attributes:
