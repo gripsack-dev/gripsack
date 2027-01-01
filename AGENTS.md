@@ -199,6 +199,26 @@ enforcement, and that `gripsack-cli` names neither the host nor ambient authorit
   source. Nothing hand-assembled.
 - A failing hook is reported and never undoes a generation.
 
+## The project flow
+
+Gripsack follows the flow of the tauten repository, from "why build it" to
+proved code and back. The method and its skills live there, under `skills/`:
+`project-flow`, `world-charter`, `objective-check`, `rust-architecture` and
+`second-opinion` (on `main`; not in a release yet). `skills/project-flow` says
+which step a piece of work is at: read it before new work. A bug fix or a
+refactor that keeps behaviour goes straight to spec, proof, code above.
+
+- **Brief:** none written. The nearest are the 1.0 RFC and
+  [`docs/spec/model.md`](docs/spec/model.md).
+- **Inventory:** none kept. The charter cites the code at the commit it names.
+- **Charter:** [`docs/spec/world-charter.md`](docs/spec/world-charter.md),
+  accepted by the owner on 2027-01-01 (D-0137). It is older than the flow's
+  template and is re-cut to it at its first amendment, not before.
+
+An agent never records a proposal as the owner's answer.
+An agent never accepts an RFC.
+An agent never removes a feature on its own.
+
 ## Workflow
 
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) and [GOVERNANCE.md](GOVERNANCE.md):

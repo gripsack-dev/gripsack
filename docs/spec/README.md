@@ -29,7 +29,7 @@ Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe wh
 | [authoring.md](authoring.md) | In-place workspace editing (`add`, `remove`, `adopt`, `release`) |
 | [cli.md](cli.md) | Commands, diagnostics and exit statuses |
 | [model.md](model.md) | The axioms, and the tables and tasks from which a script tells that the commands are whole |
-| [world-charter.md](world-charter.md) | **Draft, not accepted.** The entities, outside actors, commands and proposed objectives, for the owner to correct; no component spec and no claims |
+| [world-charter.md](world-charter.md) | **Accepted 2027-01-01** (D-0137). The entities, outside actors, commands and objectives; no component spec and no claims |
 
 ## Shape of a spec
 
