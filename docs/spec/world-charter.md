@@ -1,6 +1,6 @@
 # World charter: entities, actors, verbs and objectives
 
-> **Draft, proposed by an agent, not accepted; only the owner accepts.** Every "proposed" below is a choice for the owner.
+> **Accepted by the owner on 1 January 2027, as proposed.** The choices marked "proposed" below are in force. Where this document records evidence against a choice, that choice is expected to be revised when the first checks are run; a revision is proposed to the owner, never made by an agent.
 
 This document says what exists in Gripsack's world, who can change it, what `grip` can do to it, and which properties its commands should have. It follows the method drafted in [tauten#293](https://github.com/tauten-dev/tauten/pull/293) (`docs/method/world-model-objectives.md`), and is part of [#958](https://github.com/gripsack-dev/gripsack/issues/958).
 

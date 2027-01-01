@@ -680,3 +680,6 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 - **`--block` needs markers.** Which lines of a file are meant is the user's to say, by writing them in the workspace.
 
 **Rejected.** An entry `{ released = true }` in the file: the path would be managed as unmanaged. Releasing by removing the entry and an apply with a flag: the entry and the flag are two steps that can be separated. Rewriting the keys of an inline patch in `gripsack.toml`: the editor splices whole lines (`EDIT-2`) and a table may span many.
+
+### D-0137 The world charter is accepted as proposed (#958) (2027-01-01)
+**Context.** [world-charter.md](world-charter.md) states the entities, actors, commands and objectives, and marks the parameter of each objective "proposed". For some of them it records evidence against the proposed value. **Decision.** The owner accepted the charter on 1 January 2027, as proposed: the choices marked "proposed" are in force. Where the charter records evidence against a choice, that choice is expected to be revised when the first checks are run; a revision is proposed to the owner, never made by an agent. **Rejected.** Nothing was decided against here: what the charter leaves open stays open.
