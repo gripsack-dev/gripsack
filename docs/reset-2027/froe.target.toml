@@ -1,0 +1,285 @@
+# Target froe manifest for de-bloated gripsack (Home Generation & Runtime Plane).
+#
+# Cleaves cleanly along gripsack's real multi-store crash transaction
+# (`generation_store` + `home_targets`), reclassifies rebuildable caches
+# (`content_store`, `prepared_envs`) as `ephemeral`, treats Git-backed workspace
+# inputs (`manifest`, `lockfile`) as `external` inputs (owned by the companion
+# workspace plane `froe.workspace.target.toml`), ejects `self-update`/`grip_binary`,
+# drops derivable `shell` and satellite `hook`, removes write-dead `env_pins`,
+# and adopts `collet.loc.v1` JSONL for machine-readable diagnostic/plan locations.
+schema_version = 1
+
+[tool]
+name = "gripsack"
+summary = "Deploys atomic $HOME generations and runs pinned environments from Git-backed workspace inputs"
+authority = ["files", "net", "process"]
+authority_boundary = "user-home-generations"
+assumptions = [
+  "posix-atomic-rename",
+  "user-writable-xdg-state",
+  "flock-lifecycle-serialization",
+  "no-external-store-tampering",
+  "sole-owner-of-managed-home-generations",
+]
+
+# --- Machine-local durable state (1 single connected crash component) ---
+
+[[entities]]
+name = "generation_store"
+kind = "durable"
+store = "~/.local/share/gripsack/generations"
+description = "Machine-local immutable generations, current/pending phase, origins, roots/displaced, private/, live process/project roots, and hook receipts (lost on ephemeral host replacement)"
+
+[[entities]]
+name = "home_targets"
+kind = "durable"
+store = "~"
+description = "Managed symlinks, copies, blocks, patches, seeds, and ~/.local/bin command links in $HOME (sole-owner plane; sibling tools must not overwrite managed symlinks)"
+
+# --- Rebuildable machine-local caches (excluded from crash-window vertices) ---
+
+[[entities]]
+name = "content_store"
+kind = "ephemeral"
+store = "~/.local/share/gripsack/store"
+description = "Rebuildable content-addressed tool and file trees (reconstructed from Git lock + upstream)"
+
+[[entities]]
+name = "prepared_envs"
+kind = "ephemeral"
+store = "~/.local/share/gripsack/envs"
+description = "Rebuildable materialized project and home tool activations"
+
+# --- External inputs (Git-backed workspace and untrusted upstream) ---
+
+[[entities]]
+name = "manifest"
+kind = "external"
+store = "gripsack.toml"
+description = "Git-backed workspace manifest and home/ source files (survives ephemeral host replacement)"
+
+[[entities]]
+name = "lockfile"
+kind = "external"
+store = "gripsack.lock"
+description = "Git-backed pinned tool versions, digests, ELF facts, and trust grades (survives ephemeral host replacement)"
+
+[[entities]]
+name = "upstream_network"
+kind = "external"
+store = "https://github.com"
+description = "Untrusted upstream GitHub/Git/Conda release and archive endpoints"
+
+# --- Signed world-charter objectives ---
+
+[[objectives]]
+name = "safety_conservation"
+watches = ["generation_store", "home_targets"]
+description = "No user byte silently lost, no half-switched target, no live referenced object deleted"
+
+[[objectives]]
+name = "controllability_settled"
+watches = ["generation_store", "home_targets"]
+description = "Every non-permanent refusing state has an enabled grip or workspace-edit remedy moving toward settled and re-runnable"
+
+[[objectives]]
+name = "faithfulness_managed_diff"
+watches = ["generation_store", "home_targets"]
+description = "Any managed difference is reflected by observing verbs (status, plan, doctor --store)"
+
+[[objectives]]
+name = "idempotence_and_determinism"
+watches = ["generation_store", "home_targets"]
+description = "Repeating sync, apply, recovery, or gc changes nothing more"
+
+# --- Core de-bloated verbs (Home Generation & Runtime Plane) ---
+
+[[verbs]]
+name = "apply"
+sequential_writes = [["content_store"], ["generation_store", "home_targets"]]
+reads = ["manifest", "lockfile", "content_store", "generation_store", "home_targets", "upstream_network"]
+emits = ["gripsack.plan.v1", "collet.loc.v1"]
+effects = ["seal_store_objects", "stage_generation", "converge_home_targets", "run_due_hooks"]
+flags = ["--take-over", "--expect", "--json", "--jsonl"]
+
+[[verbs]]
+name = "rollback"
+atomic_writes = ["generation_store", "home_targets"]
+reads = ["content_store", "generation_store", "home_targets"]
+effects = ["restore_prior_generation", "converge_home_targets"]
+flags = ["--json", "--jsonl"]
+
+[[verbs]]
+name = "release"
+atomic_writes = ["generation_store", "home_targets"]
+reads = ["generation_store", "home_targets"]
+effects = ["detach_managed_destination"]
+
+[[verbs]]
+name = "gc"
+sequential_writes = [["generation_store"], ["prepared_envs"], ["content_store"]]
+reads = ["generation_store", "prepared_envs", "content_store"]
+effects = ["prune_generations", "prune_unreferenced_store"]
+flags = ["--dry-run", "--keep", "--json", "--jsonl"]
+
+[[verbs]]
+name = "doctor"
+sequential_writes = [["generation_store"], ["content_store"]]
+reads = ["content_store", "generation_store", "prepared_envs"]
+observes = ["content_store", "generation_store", "prepared_envs"]
+emits = ["collet.loc.v1"]
+effects = ["verify_state_integrity", "quarantine_unreadable_state"]
+flags = ["--store", "--repair", "--json", "--jsonl"]
+
+[[verbs]]
+name = "sync"
+sequential_writes = [["content_store"], ["prepared_envs"], ["generation_store"]]
+reads = ["manifest", "lockfile", "content_store", "upstream_network"]
+effects = ["seal_store_objects", "materialize_env_activation", "record_project_root"]
+flags = ["--json"]
+
+[[verbs]]
+name = "run"
+sequential_writes = [["content_store"], ["prepared_envs"], ["generation_store"]]
+reads = ["manifest", "lockfile", "content_store", "prepared_envs", "upstream_network"]
+effects = ["seal_store_objects", "materialize_env_activation", "acquire_process_root", "exec_command_in_env"]
+flags = ["--declared"]
+
+[[verbs]]
+name = "plan"
+reads = ["manifest", "lockfile", "generation_store", "home_targets"]
+observes = ["generation_store", "home_targets"]
+emits = ["gripsack.plan.v1", "collet.loc.v1"]
+effects = ["compute_home_plan"]
+flags = ["--check", "--rollback", "--patch", "--json", "--jsonl"]
+
+[[verbs]]
+name = "status"
+reads = ["manifest", "lockfile", "generation_store", "home_targets"]
+observes = ["generation_store", "home_targets"]
+emits = ["gripsack.status.v1", "collet.loc.v1"]
+effects = ["inspect_home_and_lock_status"]
+flags = ["--json", "--jsonl"]
+
+[[verbs]]
+name = "generations"
+reads = ["generation_store"]
+observes = ["generation_store"]
+effects = ["list_generations"]
+flags = ["--json", "--jsonl"]
+
+[[verbs]]
+name = "env"
+reads = ["manifest", "lockfile", "generation_store", "prepared_envs"]
+observes = ["generation_store", "prepared_envs"]
+effects = ["render_shell_activation"]
+flags = ["--shell", "--json"]
+
+# --- Verb-scoped flags ---
+
+[[flags]]
+name = "--take-over"
+verbs = ["apply"]
+affects_branches = ["displace_drifted_user_file_with_ephemeral_host_warning"]
+
+[[flags]]
+name = "--expect"
+verbs = ["apply"]
+affects_branches = ["verify_plan_digest_before_switch"]
+
+[[flags]]
+name = "--check"
+verbs = ["plan"]
+affects_branches = ["readonly_diff_exit_1"]
+
+[[flags]]
+name = "--rollback"
+verbs = ["plan"]
+affects_branches = ["preview_rollback_without_workspace"]
+
+[[flags]]
+name = "--patch"
+verbs = ["plan"]
+affects_outputs = ["unified_diff_home_against_target"]
+
+[[flags]]
+name = "--dry-run"
+verbs = ["gc"]
+affects_branches = ["report_without_deleting"]
+
+[[flags]]
+name = "--keep"
+verbs = ["gc"]
+affects_branches = ["override_keep_generations_count"]
+
+[[flags]]
+name = "--store"
+verbs = ["doctor"]
+affects_branches = ["rehash_all_store_objects"]
+
+[[flags]]
+name = "--repair"
+verbs = ["doctor"]
+affects_branches = ["delete_corrupt_store_and_quarantine_unreadable"]
+
+[[flags]]
+name = "--declared"
+verbs = ["run"]
+affects_branches = ["forbid_caller_path_fallback"]
+
+[[flags]]
+name = "--shell"
+verbs = ["env"]
+affects_outputs = ["posix_sh_or_fish_syntax"]
+
+[[flags]]
+name = "--json"
+verbs = ["sync", "plan", "apply", "rollback", "generations", "status", "gc", "doctor", "env"]
+affects_outputs = ["json_format_1_object"]
+
+[[flags]]
+name = "--jsonl"
+verbs = ["plan", "apply", "rollback", "generations", "status", "gc", "doctor"]
+affects_outputs = ["jsonl_streaming_records_and_collet_loc_v1"]
+
+# --- Typed seams ---
+
+[[seams]]
+name = "gripsack.plan.v1"
+direction = "produces"
+version = 1
+format = "json"
+fields = [
+  { name = "format", type = "int", required = true },
+  { name = "plan_digest", type = "string", required = true },
+  { name = "environment", type = "string", required = true },
+  { name = "new_generation", type = "int", required = true },
+  { name = "pending", type = "bool", required = true },
+  { name = "nothing", type = "bool", required = true },
+  { name = "destinations", type = "array<any>", required = true },
+]
+
+[[seams]]
+name = "gripsack.status.v1"
+direction = "produces"
+version = 1
+format = "json"
+fields = [
+  { name = "format", type = "int", required = true },
+  { name = "generation", type = "any", required = true },
+  { name = "pending", type = "bool", required = true },
+  { name = "drifted", type = "array<any>", required = true },
+  { name = "foreign", type = "array<any>", required = true },
+]
+
+[[seams]]
+name = "collet.loc.v1"
+direction = "produces"
+version = 1
+format = "jsonl"
+fields = [
+  { name = "path", type = "string", required = true },
+  { name = "line", type = "int", required = true },
+  { name = "col", type = "int", required = true },
+  { name = "label", type = "string", required = false },
+]

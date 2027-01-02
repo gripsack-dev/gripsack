@@ -1,0 +1,177 @@
+# assay manifest for models/reset-2027/GripsackReset.als (M5 charter + M6 seam map).
+
+[m3]
+action_atoms = 1
+action_steps = 1
+
+[checks.LockCompleteMovesNoPin]
+mechanism_preds = ["LockComplete"]
+
+[checks.LockUpdateMovesOnlyTarget]
+mechanism_preds = ["LockUpdate"]
+
+[checks.ReapplyPreservesSettledHome]
+mechanism_preds = ["ReapplySameGen"]
+
+[checks.ApplyPreservesUnconsentedAndSavesDisplaced]
+mechanism_preds = ["ApplyGen"]
+
+[checks.RollbackHonorsConsent]
+mechanism_preds = ["RollbackGen"]
+
+[checks.GcPreservesReachableAndQuarantinedPrivate]
+mechanism_preds = ["GcStep"]
+
+[[charter]]
+id = "A1.LockComplete"
+kind = "clause"
+ground_kind = "check"
+ground_name = "LockCompleteMovesNoPin"
+
+[[charter]]
+id = "A1.LockUpdate"
+kind = "clause"
+ground_kind = "check"
+ground_name = "LockUpdateMovesOnlyTarget"
+
+[[charter]]
+id = "A2.ReapplySettled"
+kind = "clause"
+ground_kind = "check"
+ground_name = "ReapplyPreservesSettledHome"
+
+[[charter]]
+id = "A2.ConsentAndDisplacement"
+kind = "clause"
+ground_kind = "check"
+ground_name = "ApplyPreservesUnconsentedAndSavesDisplaced"
+
+[[charter]]
+id = "A2.RollbackConsent"
+kind = "clause"
+ground_kind = "check"
+ground_name = "RollbackHonorsConsent"
+
+[[charter]]
+id = "A3.GcLeaseAndQuarantine"
+kind = "clause"
+ground_kind = "check"
+ground_name = "GcPreservesReachableAndQuarantinedPrivate"
+
+[[seam]]
+name = "Pin.platform"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/lock.rs:1"
+
+[[seam]]
+name = "Pin.spec"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/lock.rs:1"
+
+[[seam]]
+name = "Pin.target"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/lock.rs:1"
+
+[[seam]]
+name = "Gen.entries"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/deploy.rs:1"
+
+[[seam]]
+name = "Gen.genPins"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/generation.rs:1"
+
+[[seam]]
+name = "State.pins"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/lock.rs:1"
+
+[[seam]]
+name = "State.store"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-engine/src/store/mod.rs:1"
+
+[[seam]]
+name = "State.privateStore"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-engine/src/store/mod.rs:1"
+
+[[seam]]
+name = "State.current"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/deploy.rs:1"
+
+[[seam]]
+name = "State.committed"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/generation.rs:1"
+
+[[seam]]
+name = "State.retained"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/retention.rs:1"
+
+[[seam]]
+name = "State.processRoots"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-engine/src/env/roots.rs:1"
+
+[[seam]]
+name = "State.projectRoots"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-engine/src/gc/inventory.rs:1"
+
+[[seam]]
+name = "State.live"
+in_model = true
+in_design = true
+supplier = "environment"
+
+[[seam]]
+name = "State.origin"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/deploy.rs:1"
+
+[[seam]]
+name = "State.displaced"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/capture.rs:1"
+
+[[seam]]
+name = "State.quarantined"
+in_model = true
+in_design = true
+supplier = "tool"
+code_ref = "crates/gripsack-kernel/src/repair.rs:1"

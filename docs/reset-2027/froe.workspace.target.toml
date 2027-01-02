@@ -1,0 +1,114 @@
+# Target froe manifest for gripsack's companion Git-backed Workspace Lock Plane.
+#
+# Separated cleanly from `user-home-generations` (`froe.target.toml`):
+# - Owns the single Git-backed lockfile (`gripsack.lock`) which survives ephemeral
+#   machine replacement.
+# - Folds `update` into `lock --update` (eliminating FROE-B006 structural collision)
+#   and emits `collet.loc.v1` JSONL diagnostic locations from `check`.
+# - Pure manifest authoring helpers (`init`, `add`, `remove`, `adopt`) edit the
+#   user's Git-tracked `gripsack.toml` (where Git is the undo journal) and sit
+#   outside crash-transactional home deployment.
+schema_version = 1
+
+[tool]
+name = "gripsack-workspace"
+summary = "Validates and pins Git-backed workspace manifests into gripsack.lock"
+authority = ["files", "net"]
+authority_boundary = "workspace-lock"
+assumptions = [
+  "posix-atomic-rename",
+  "git-backed-workspace-recovery",
+]
+
+# --- Git-backed durable state (1 single connected crash component) ---
+
+[[entities]]
+name = "lockfile"
+kind = "durable"
+store = "gripsack.lock"
+description = "Git-backed pinned tool versions, digests, ELF facts, and trust grades"
+
+# --- Rebuildable cache & external inputs ---
+
+[[entities]]
+name = "content_store"
+kind = "ephemeral"
+store = "~/.local/share/gripsack/store"
+description = "Rebuildable store cache populated while hashing fetched tool artifacts"
+
+[[entities]]
+name = "manifest"
+kind = "external"
+store = "gripsack.toml"
+description = "User-edited Git-backed workspace manifest and home/ files"
+
+[[entities]]
+name = "upstream_network"
+kind = "external"
+store = "https://github.com"
+description = "Untrusted upstream GitHub/Git/Conda release and archive endpoints"
+
+# --- Objectives ---
+
+[[objectives]]
+name = "pin_stability_and_determinism"
+watches = ["lockfile"]
+description = "Completing missing pins never moves an existing pin; repeating lock on a settled workspace changes nothing"
+
+[[objectives]]
+name = "lock_faithfulness"
+watches = ["lockfile"]
+description = "check reports every manifest/lock mismatch with collet.loc.v1 diagnostic locations"
+
+# --- Verbs ---
+
+[[verbs]]
+name = "lock"
+sequential_writes = [["content_store"], ["lockfile"]]
+reads = ["manifest", "lockfile", "upstream_network"]
+effects = ["complete_missing_pins", "seal_store_objects"]
+flags = ["--update", "--check", "--json", "--jsonl"]
+
+[[verbs]]
+name = "check"
+reads = ["manifest", "lockfile"]
+observes = ["lockfile"]
+emits = ["collet.loc.v1"]
+effects = ["validate_manifest_and_lock"]
+flags = ["--json", "--jsonl"]
+
+# --- Flags ---
+
+[[flags]]
+name = "--update"
+verbs = ["lock"]
+affects_branches = ["move_existing_pins_to_latest_matching_upstream"]
+
+[[flags]]
+name = "--check"
+verbs = ["lock"]
+affects_branches = ["readonly_diff_exit_1"]
+
+[[flags]]
+name = "--json"
+verbs = ["lock", "check"]
+affects_outputs = ["json_format_1_object"]
+
+[[flags]]
+name = "--jsonl"
+verbs = ["lock", "check"]
+affects_outputs = ["jsonl_streaming_records_and_collet_loc_v1"]
+
+# --- Seams ---
+
+[[seams]]
+name = "collet.loc.v1"
+direction = "produces"
+version = 1
+format = "jsonl"
+fields = [
+  { name = "path", type = "string", required = true },
+  { name = "line", type = "int", required = true },
+  { name = "col", type = "int", required = true },
+  { name = "label", type = "string", required = false },
+]
