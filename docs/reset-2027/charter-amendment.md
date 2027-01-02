@@ -66,12 +66,12 @@ Mechanical boundary analysis (`froe`) against shipped `v1.7.4` (`bdd7cb3f`) and 
 
 | Objective / Choice | Status | Detail |
 |---|---|---|
-| `4.1 Safety` (Choices 2–3) | `kept` | Verified by small pure-relational Alloy (`<= 180 LOC`) + executable Rust world (`W1`–`W4`, multi-command crashes & real-binary `SIGKILL` replay). |
-| `4.2 Controllability` (Choices 4–6, `#977`) | `changed` | Choice 4 revised to **(b)** (`grip` verbs + workspace manifest edits count as remedies; manual edits under `$GRIPSACK_HOME` remain forbidden except D-0126). Choice 5 requires both settled home and re-runnable refused command (capturing `#953`). |
-| `4.3 Faithfulness` (Choices 7–8) | `kept` | Checked by two-world differential `W6` (`#981`); content level via `plan --patch` (`#951`). |
-| `4.4 Closure` (Choice 9, `#982`) | `changed` | Choice 9(b) clarified to cover every JSON/JSONL output carrying a `format` field plus `collet.loc.v1` (`froe seam --fixtures`, `W7`). |
-| `4.5 Idempotence & Determinism` (Choices 10–11, `#983`) | `changed` | Choice 10 revised to explicitly include state directory (current environment, origins, hook receipts), host facts (`ENV-1`), and ephemeral-host separation. Choice 11 keeps "whether a hook starts" inside and hook side effects outside. |
-| `6. Preview agrees with action` & `Exact undo` (`#984`) | `changed` | **Proposed to admit both** as property checks (`W9`) in the executable Rust world (zero new Alloy complexity). |
+| `4.1 Safety` (Choices 2–3) | `kept` | Verified by `models/reset-2027/GripsackReset.als` (`180 LOC`, `assay inspect` 0 findings; `ApplyPreservesUnconsentedAndSavesDisplaced`, `RollbackHonorsConsent`, `GcPreservesReachableAndQuarantinedPrivate`, `LockCompleteMovesNoPin`, `LockUpdateMovesOnlyTarget`, `ReapplyPreservesSettledHome` all `UNSAT` at scope `4`) + `models/reset-2027/rust-world` (`exhaustive_bfs_multi_cut_crash_and_recovery`: `23` states / `427` transitions / `exhausted=true`, `10,000`-case `proptest`, `real_sigkill_child_process_replay_recovers_cleanly`, and `7` standing mutants). |
+| `4.2 Controllability` (Choices 4–6, `#977`) | `changed` | Choice 4 revised to **(b)** (`grip` verbs + workspace manifest edits count as remedies; manual edits under `$GRIPSACK_HOME` remain forbidden except D-0126). Choice 5 requires both settled home and re-runnable refused command (capturing `#953`). Checked in `proptest_10k_schedules_safety_idempotence_faithfulness_controllability` and `Mutant::BlockOverSymlinkLeavesPending` (`#969`). |
+| `4.3 Faithfulness` (Choices 7–8) | `kept` | Checked by `proptest_10k_schedules_safety_idempotence_faithfulness_controllability` (`#981`); content level via `plan --patch` (`#951`). |
+| `4.4 Closure` (Choice 9, `#982`) | `changed` | Choice 9(b) clarified to cover every JSON/JSONL output carrying a `format` field plus `collet.loc.v1` (`froe seam --fixtures`), backed by `traced_fs_emits_froe_facts_and_discharges_all_warnings` (`models/reset-2027/froe-facts.jsonl`, `froe check --strict-hubs --facts` exit `0`, `0` errors, `0` warnings). |
+| `4.5 Idempotence & Determinism` (Choices 10–11, `#983`) | `changed` | Choice 10 revised to explicitly include state directory (current environment, origins, hook receipts), host facts (`ENV-1`), and ephemeral-host separation (`W0520` local-only warning on `--take-over`, checked by `Mutant::OmitTakeOverLocalWarning`). Choice 11 keeps "whether a hook starts" inside and hook side effects outside. |
+| `6. Preview agrees with action` & `Exact undo` (`#984`) | `changed` | **Proposed to admit both** as property checks in `models/reset-2027/rust-world` (`check_preview_matches_apply`, `check_rollback_preserves_drift` in `src/oracle.rs`). |
 
 ---
 

@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "gripsack-reset-world"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Design sketch — Step 4 executable Rust world for the 2027 Gripsack reset before Step 5 crate wiring"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3.27"
+
+[dev-dependencies]
+proptest = "1.12"

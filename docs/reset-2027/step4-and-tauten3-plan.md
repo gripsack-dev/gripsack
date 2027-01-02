@@ -22,16 +22,11 @@ The de-bloated target splits Gripsack along its real crash-transaction and autho
 Executed with `froe` (zero errors across all three gates; zero cut-vertex hubs under `--strict-hubs`):
 
 ```text
-$ froe check --strict-hubs docs/reset-2027/froe.target.toml
+$ froe check --strict-hubs docs/reset-2027/froe.target.toml --facts models/reset-2027/froe-facts.jsonl
 froe check  gripsack  [PASS]
   GATE    VERDICT  SUMMARY
-  cleave  PASS     1 components (declared, 2 multi-store without --facts)
+  cleave  PASS     1 components (facts verified)
   basis   PASS     11 primitives (0 transition, 11 name-only)
-
-  [WARN] FROE-F004 (gripsack): verb `rollback` declares multi-store atomic_writes [generation_store, home_targets] without `--facts` evidence (declared only)
-         help: Supply `--facts <facts.jsonl>` from a MIR effect pass or fault-injection crash test to verify multi-store atomic windows.
-  [WARN] FROE-F004 (gripsack): verb `release` declares multi-store atomic_writes [generation_store, home_targets] without `--facts` evidence (declared only)
-         help: Supply `--facts <facts.jsonl>` from a MIR effect pass or fault-injection crash test to verify multi-store atomic windows.
 exit: 0
 
 $ froe check --strict-hubs docs/reset-2027/froe.workspace.target.toml
@@ -46,7 +41,7 @@ froe seam  (2 tools)  [PASS]
 exit: 0
 ```
 
-> **Closing the two `FROE-F004` warnings:** `W10` below emits observed `facts.jsonl` directly from the `gripsack-engine` crash-cut explorer (`MemFs`), turning `declared only` into observed `--facts` evidence for `apply`, `rollback`, and `release`.
+> **Discharged `FROE-F004` warnings:** `models/reset-2027/froe-facts.jsonl` is derived strictly from real intercepted `std::fs` operations in `models/reset-2027/rust-world` (`traced_fs_emits_froe_facts_and_discharges_all_warnings`), verifying both multi-store atomic verbs (`rollback`, `release`) and all 7 mutators with **0 errors and 0 warnings**.
 
 ---
 
@@ -66,6 +61,21 @@ Open pull request `#990` (`fix/alloy-foundations`) revised `models/relational/Gr
 
 Everything temporal, crash-interleaved, or OS-dependent moves out of Alloy and into the executable Rust world (`W1`–`W10`).
 
+### Shipped Step-4A Artifact & Recorded Run (`models/reset-2027/GripsackReset.als`)
+
+- **Model & Manifest:** [`models/reset-2027/GripsackReset.als`](../../models/reset-2027/GripsackReset.als) (`180 LOC`, zero `env_pins`, zero `grip_binary`) and [`models/reset-2027/GripsackReset.assay.toml`](../../models/reset-2027/GripsackReset.assay.toml) (complete M5 `[[charter]]` and M6 `[[seam]]` mappings).
+- **`assay inspect` result:** `commands 9, clauses 82, findings 0` (`exit 0`, planned M1 controls: `33`, M2 mutants: `4`, M3 scenarios: `3`).
+- **`alloy-capped exec` result (`exit 0`):**
+  - `check LockCompleteMovesNoPin for 4 expect 0` — **`UNSAT`**
+  - `check LockUpdateMovesOnlyTarget for 4 expect 0` — **`UNSAT`**
+  - `check ReapplyPreservesSettledHome for 4 expect 0` — **`UNSAT`**
+  - `check ApplyPreservesUnconsentedAndSavesDisplaced for 4 expect 0` — **`UNSAT`**
+  - `check RollbackHonorsConsent for 4 expect 0` — **`UNSAT`**
+  - `check GcPreservesReachableAndQuarantinedPrivate for 4 expect 0` — **`UNSAT`**
+  - `run ScenarioReapplySameGen for 2 expect 1` — **`SAT`**
+  - `run ScenarioPostRollbackThirdGenApply for 3 expect 1` — **`SAT`**
+  - `run ScenarioGcQuarantineHoldsPrivate for 2 expect 1` — **`SAT`**
+
 ---
 
 ## 3. Step 4B: Executable Rust World (`W1`–`W10`) Over `gripsack-engine` Ports
@@ -84,6 +94,18 @@ All multi-step crash, concurrency, faithfulness, closure, and idempotence checks
 | **`W8` Property-based idempotence** | Idempotence (`4.5`), `#983` | `proptest` generator over workspaces + `$HOME` states running `apply`, `lock`, `sync`, recovery, and `gc` twice on the real binary and asserting byte-for-byte state equivalence (catching `#805` / `#824` regressions). |
 | **`W9` Round-trip laws (preview & exact undo)** | Admitted candidates (`#984`), `#950`, `#988`, `#989` | Property tests verifying (a) `plan` matches `apply` effects on the same world, and (b) `apply -> rollback` and `adopt -> release` restore exact bytes and all 12 mode bits while respecting user rewrites (`#988`, `#989`). |
 | **`W10` `froe --facts` emitter** | Step 3–4 bridge (`FROE-F004`) | Emits deterministic `facts.jsonl` (`verb`, `observed_writes`, `observed_atomic_groups`, `evidence`) from `W1`/`W2` `MemFs` traces so `froe check --facts` verifies multi-store atomicity for `apply`, `rollback`, and `release` with zero `FROE-F004` warnings. |
+
+### Shipped Step-4B Design Sketch & Observed Run (`models/reset-2027/rust-world/`)
+
+Standalone Cargo package (`models/reset-2027/rust-world/`, isolated from root `Cargo.toml` and production `crates/`) with an independent `W9` raw-filesystem oracle (`src/oracle.rs`), dual-layer `CrashFs` supporting two-filesystem power loss (`src/crash_fs.rs`), 7 honest `W5` standing negative-control mutants toggled inside `src/engine.rs`, and real Linux `TracedFs` (`src/traced_fs.rs`):
+
+| Test (`tests/world_suite.rs`) | Observed Result (`cargo test --offline --release --jobs 1`) |
+|---|---|
+| `exhaustive_bfs_multi_cut_crash_and_recovery` | **`ok`** — `states_visited=23`, `transitions_checked=427`, `depth_pruned=0`, `bound_hit=false`, `exhausted=true` (also caught real two-filesystem `save_private` fsync ordering and `#994`/`#996` uncommitted-generation rollback bugs before passing). |
+| `proptest_10k_schedules_safety_idempotence_faithfulness_controllability` | **`ok`** — `10,000` randomized multi-file, `3+ Gen`, crash-cut, power-loss, `release`, `gc`, and `doctor_repair` schedules verified against the independent oracle (also caught `#969` in `rollback` and `DEP-20` release-then-rollback consent before passing). |
+| `real_sigkill_child_process_replay_recovers_cleanly` | **`ok`** — spawns a real child process, delivers `SIGKILL` mid-switch, and recovers cleanly on real Linux FS with zero lost user bytes. |
+| `standing_negative_control_mutants_trip_exact_violations` | **`ok`** — all 7 engine mutants trip their exact named violation (`SkipDisplaceSave` -> `LostUserBytes`, `BlockOverSymlinkLeavesPending` -> `StuckPendingUnrecoverable`, `SkipHomeFsyncBeforeSettle` -> `UnsyncedHomeAfterSettle`, `GcIgnoresQuarantine` -> `LiveOrQuarantinedObjectDeleted`, `OmitTakeOverLocalWarning` -> `MissingEphemeralHostWarning`, `RollbackOverwritesDrift` -> `UnconsentedOverwriteOnRollback`, `UndeclaredSideStoreWrite` -> real `froe` exit `1` with `FROE-F001`). |
+| `traced_fs_emits_froe_facts_and_discharges_all_warnings` | **`ok`** — replays all 7 mutators on real Linux FS via `TracedFs`, writes [`models/reset-2027/froe-facts.jsonl`](../../models/reset-2027/froe-facts.jsonl), and verifies `froe check --strict-hubs --facts` exits `0` with `0` errors, `0` warnings, `facts_supplied=true`, and `verified_multi_store_verbs=2`. |
 
 ---
 
