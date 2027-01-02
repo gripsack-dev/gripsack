@@ -1,1000 +1,766 @@
 /*
- * GripsackModel.als — Executable Alloy 6 (Electrum) relational & temporal adversary model
- * for Gripsack 2.0 (M_grip, Host Assumptions H1..H7, Laws L1, L2, L6..L9, L12, L13).
+ * GripsackModel.als: a home, the ledger of what stood in it, the lock and the store, while the
+ * user edits files and upstream changes. Alloy 6.2. Tracking issue: #950.
  *
- * References:
- *   - docs/spec/model.md
- *   - docs/spec/deploy.md (DEP-4, DEP-20, DEP-62)
- *   - docs/rfcs/2026-12-31-model-and-completeness-basis.md
- *   - docs/rfcs/2026-12-31-generalized-file-lenses.md
- *   - docs/rfcs/2026-12-31-monoidal-layers-and-spec-lock.md
- *   - docs/rfcs/2026-12-31-observation-execution-and-leases.md
+ * Contracts: docs/spec/deploy.md (the decision table, D-0132, D-0133), docs/spec/gc.md,
+ * docs/spec/lock.md, docs/rfcs/2026-12-31-model-and-completeness-basis.md and its companions.
+ * The laws L1 to L15 are numbered in the wiki page The-model.
  *
- * Scope modeled and verified here (bounded finite scopes; non-tautological & mutant-calibrated
- * via `python3 models/relational/calibrate.py`):
- *   1. Per-File Origin Ledger OUTSIDE Immutable Generations (L8, #945, #950):
- *      Generations are immutable manifests (`genMode`, `genTarget`, plus `genDisplaced` per DEP-20).
- *      `origin` (k0) lives in a per-destination state ledger outside generations: rolling back
- *      across an unmanage+edit window (`manage(x) -> unmanage -> user edits z -> manage ->
- *      rollback(gen1) -> unmanage`) restores the user's latest origin `z`, never resurrecting `x`.
- *   2. Scoped Exact-Undo Constant-Complement Lens vs `seed` Initializer (L6, L12, #947, #950):
- *      Constant-complement `without` invariance is scoped to exact-undo modes (`link`, `whole`,
- *      untouched `copy`, `absent`) on settled, tree-valid homes. `seed` writes once iff `Absent`,
- *      records `seedCreatedByGrip` + `seedInitVal`, never overwrites user/app edits, and removes
- *      on unmanage ONLY if Gripsack created the file and its bytes are unchanged since seed.
- *   3. Derived Prefix-Tree Coherence, Free `$HOME` Adversary, & Strict/Rollback Consent (L7, L9,
- *      DEP-20, #946, #950):
- *      - `PrefixCoherent` (no live file/link strictly below another file or whole-dir link) is
- *        DERIVED inductively from Phase-1/Phase-2 transition rules (never assumed on `p1`/`live'`).
- *      - The adversary (`UserOrAppEdit`) may freely create, overwrite, or delete (`rm`) any path
- *        in `$HOME` wherever physically permitted by the POSIX prefix tree (including creating
- *        directories/files under an `AbsentMode` ancestor or after deleting a managed ancestor).
- *      - Default strict `apply` refuses foreign user files, live drift, and Phase-1 restored-origin
- *        tree collisions (`E0518`) with zero writes.
- *      - `grip rollback` has NO `--take-over` flag: it never overwrites unconsented foreign files,
- *        drifted managed paths, or tree collisions; on an unmanaged path entering `g`, it may
- *        displace only the exact preimage `genDisplaced[g, p]` consented when `g` was committed
- *        (`DEP-20`, `reenter.rs`), or adopt equal bytes (`#921`), or install into `WasAbsent`.
- *   4. 2-Branch `-e L1,L2` Shared-Base Diamond DAG Linearization (L1, #941, #954):
- *      Models an ordered top-level pair `[leftEnv, rightEnv]` over a DAG `layerExtends` relation,
- *      verifying that any shared ancestor `B` (`B <- L1, B <- L2`) is folded AT MOST ONCE before
- *      both `L1` and `L2` (`MaskKey` denotes a tombstone op; ordered multi-parent `extends` lists
- *      are proved in Lean `MACH-14..18`).
- *   5. Spec-Addressed Lock Monotonicity (L2) & 5-Kind Lease GC Safety (L13, #689, #955):
- *      No transition except `update(S)` naming `s` ever moves an existing `(Platform, SpecDigest)`
- *      pin; `gc` deletes nothing transitively reachable from `Gen`, `Proc`, `Project`, `Pin`, or
- *      `Displaced` leases.
+ * Bounded: every result holds up to the scope of its command, and for this model, not for the
+ * shipped code. A trace of N steps is N - 1 commands.
  *
- * Out of scope for this finite relational model (verified in Lean 4 / TLC / `MemFs` explorer):
- *   byte-level `block` splice (`Splice.tla`, `T6`), key-map `patch` sub-lens (`#948`), 12-bit
- *   permission landing arithmetic (`DEP-9..10`), mid-converge syscall crash/power-loss cuts
- *   (`proofs/Model/`, `deploy_crash.rs`), `flock` process concurrency (`Launch.tla`), and
- *   `apply --expect` plan-digest hashing (`L15`, `#951`).
+ *   L2           PinsMoveOnlyByUpdate             a held pin stays, and was offered when it was taken
+ *   L6           WithoutInvariantAcrossSwitches   the `without` part, over the exact-undo modes
+ *   L7, DEP-20   StrictAndRollbackHonorConsent    what may be replaced without `--take-over`
+ *   L7           AllOrNothing                     an apply that is not refused enters every path
+ *   L8           OriginReturns                    the file that stood there first comes back
+ *   L9           NothingLost                      between whole commands
+ *   L12          SeedNeverOverwritesAppEdit       when a seed is written and when it goes
+ *   L13, L14     CollectionRespectsLeases         gc, and the objects a rollback needs
+ *   #946         TreePathNoFileUnderFile          no step of a switch assumes it; the user's step and
+ *                                                 the first state do
  *
- * Headless execution (Alloy 6.2.0):
- *   env -u DISPLAY -u WAYLAND_DISPLAY /home/tarek/.local/bin/alloy exec -f -o /tmp/alloy-gripsack models/relational/GripsackModel.als
+ * The adversary is a user or a program that creates, replaces or removes one file at a time,
+ * wherever the filesystem lets it, between any two commands, and an upstream that offers anything
+ * at any moment. Each run `Attack*` shows that one scenario can be reached. Where the scenario is
+ * an attempt that succeeds, the run asks for its result; where it is an attempt that is refused,
+ * the run asks that nothing but the guard it is about stands in the way.
+ *
+ * Not modelled:
+ *   - L1, layers and `-e L1,L2`: proved in Lean over the kernel (MACH-14, MACH-15, OVR-2 to
+ *     OVR-8). An earlier version of this model assumed the order that it asserted.
+ *   - L6: `put-get`, `get-put`, `put-put` and `undo` as laws of their own.
+ *   - L9: a crash, a power loss, or an edit while a switch runs. A switch is one step here
+ *     (proofs/Model/, Splice.tla, deploy_crash.rs). Nor is it checked that what is kept is
+ *     reported.
+ *   - L2: a settled lock needs no network, and lock bytes do not depend on the host. Every spec
+ *     here stays declared: the lock drops the pin of a declaration that left the file.
+ *   - L12: everything but `seed`.
+ *   - A re-apply of an unchanged manifest (deploy.md, settle == Repair), the most common command:
+ *     `Apply` here always writes a new generation. The repair puts back what it displaced before
+ *     without asking, so the laws of consent would not hold of it as they stand. Open question
+ *     #988.
+ *   - `--take-over PATH`: consent here is to all that comes, or to nothing.
+ *   - `block`, `patch`, `release`, permission bits, two spellings of a path, an empty directory,
+ *     a socket or a device, and the directories Gripsack made.
+ *   - Pruned generations (`gc --keep`, and the pruning that `apply` does), the locks of processes
+ *     (Launch.tla), and `E0508`: no object is damaged or removed but by `gc`.
+ *   - L3, L4, L5, L10, L11, L15.
+ *
+ * Where the code does something else:
+ *   - A file that is exactly the origin of its path, put back by hand at a managed path, is an edit
+ *     here, as D-0132 says: a strict apply refuses it and a rollback leaves it. The code replaces
+ *     it in both cases, without `--take-over`. The owner decides which is right: #988.
+ *
+ * Where the contracts leave room:
+ *   - A tree named by the lock alone is no root of gc (gc.md has no such root): `sync` fetches
+ *     it again, under the digest of the pin. So nothing here links pins to the store.
+ *   - A file of the user's above an `absent` path. deploy.md does not say whether it is in the way.
+ *     The code accepts the entry and writes nothing, and so does the model. The owner is asked to
+ *     confirm it.
+ *
+ * Run: python3 models/relational/calibrate.py
  */
 module GripsackModel
 
 // ============================================================================
-// 1. Static Universe: Prefix-Tree Paths, Merkle Store DAG, Generations & Lock
+// 1. The world
 // ============================================================================
 
-abstract sig Bool {}
-one sig TrueBool, FalseBool extends Bool {}
+sig Digest { refs: set Digest }
 
-abstract sig NodeVal {}
-one sig WasAbsent extends NodeVal {}
-
-sig Digest extends NodeVal {
-  refs: set Digest
-}
-
-fact AcyclicMerkleStoreDag {
-  no d: Digest | d in d.^refs
-}
-
+// A path, and what stands there: a file or a link (one digest), or nothing. A directory is a
+// path with something below it; an empty directory is the same as nothing.
 sig Path {
-  parent: lone Path
-}
+  parent: lone Path,
+  var live: lone Digest,
 
-fact AcyclicPrefixTree {
-  no p: Path | p in p.^parent
+  // The ledger of origins, beside the generations (D-0132). `origin` is what stood here before
+  // Gripsack; nothing, for a path in `Had`, means that nothing stood here.
+  var origin: lone Digest,
+  // What Gripsack wrote at a seed (`seeds` in the ledger, DEP-66).
+  var seeded: lone Digest,
+  // `roots/displaced/`: only the user removes a record, and no command does.
+  var records: set Digest
 }
+// The managed paths that are in the ledger. One that is managed and not here was left alone by a
+// rollback, or is a seed that found a file.
+var sig Had in Path {}
 
 abstract sig Mode {}
-abstract sig ExactUndoMode extends Mode {}
-one sig LinkMode, WholeDirMode, CopyMode, AbsentMode extends ExactUndoMode {}
-one sig SeedMode extends Mode {}
+// `Link` is also the whole-directory link, as in the kernel (`deploy::Mode::Link`).
+one sig Link, Copy, Absent, Seed extends Mode {}
 
-// Immutable generation manifests (`genDisplaced` is recorded in World when `g` is committed)
+// A generation. `displaced` is part of the manifest: the origins of the time it was written.
 sig Gen {
-  genMode: Path -> lone Mode,
-  genTarget: Path -> lone NodeVal
+  mode: Path -> lone Mode,
+  target: Path -> lone Digest,
+  var displaced: Path -> lone Digest
 }
+var sig Committed in Gen {}
+var lone sig Current in Gen {}
 
-fact WellFormedGenerations {
-  all g: Gen, p: Path {
-    no g.genMode[p] => no g.genTarget[p]
-    some g.genMode[p] => one g.genTarget[p]
-    g.genMode[p] = AbsentMode => g.genTarget[p] = WasAbsent
-    (some g.genMode[p] and g.genMode[p] != AbsentMode) => g.genTarget[p] in Digest
-    // Prefix-free generation manifest: nothing managed strictly below any managed entry
-    some g.genMode[p] => (all q: p.~(^parent) | no g.genMode[q])
+fact PathsAreATree { no p: Path | p in p.^parent }
+
+fact WellFormedManifests {
+  all g: Gen {
+    (g.target).Digest = (g.mode).(Link + Copy + Seed)
+    // The manifest reader refuses two destinations of which one is above the other.
+    no (g.mode).Mode & below[(g.mode).Mode]
   }
 }
 
-abstract sig LeaseKind {}
-one sig GenLease, ProcLease, ProjectLease, PinLease, DisplacedLease extends LeaseKind {}
+var sig Store in Digest {}
+
+// Who holds objects from outside: a process, a project, a pinned directory. The two other kinds
+// of lease, retained generations and displaced files, are `Committed` and `records`.
+abstract sig Holder { var leases: set Digest }
+one sig Process, Project, Pinned extends Holder {}
+
+sig Spec {}
+sig Pin {}
+sig Platform {
+  var pins: Spec -> lone Pin,
+  // What upstream offers at this moment. Nothing constrains it: it is the adversary's.
+  var upstream: Spec -> set Pin
+}
 
 // ============================================================================
-// 2. Layer DAG & `-e L1,L2` Diamond Linearization Sub-Model (#941, #954)
+// 2. What is typed: the command of this moment and its arguments
 // ============================================================================
 
-sig ConfigKey {}
-abstract sig PatchOp {}
-one sig PutBase, PutOverride, MaskKey extends PatchOp {}
+abstract sig Command {}
+one sig Apply, TakeOver, Rollback, Unmanage,
+        Edit, Lock, Update, Hold, Drop, Gc, Idle extends Command {}
 
-sig EnvLayer {
-  layerExtends: set EnvLayer,
-  patch: ConfigKey -> lone PatchOp
+// Inputs, not records of what happened: they are free in every state, and the next state
+// follows from them.
+var one sig Now in Command {}
+var one sig Arg in Gen {}
+var sig Named in Spec {}
+
+fun switching: set Command { Apply + TakeOver + Rollback + Unmanage }
+
+// ============================================================================
+// 3. Reading the state
+// ============================================================================
+
+fun above[p: set Path]: set Path { p.^parent }
+fun below[p: set Path]: set Path { p.^~parent }
+
+fun managed: set Path { Current.mode.Mode }
+fun exact: set Path { Current.mode.(Mode - Seed) }
+
+// What Gripsack last wrote at each managed path.
+fun wrote: Path -> Digest { (exact <: Current.target) + seeded }
+
+pred Tree[L: Path -> Digest] {
+  // Nothing is below a file or a link.
+  no L.Digest & below[L.Digest]
 }
 
-fact AcyclicLayerDag {
-  no l: EnvLayer | l in l.^layerExtends
+// Nothing stands at `p`, or only what Gripsack wrote, and nothing is above or below it.
+pred Untouched[p: Path] {
+  p.live in p.wrote and no (above[p] + below[p]).live
 }
 
-one sig MultiEnvQuery {
-  leftEnv: one EnvLayer,
-  rightEnv: one EnvLayer,
-  dagBefore: EnvLayer -> set EnvLayer
+// ============================================================================
+// 4. A switch: what leaves goes first, then what comes is entered
+// ============================================================================
+
+fun entering: lone Gen { Now = Unmanage implies none else Arg }
+fun coming: set Path { entering.mode.Mode }
+fun comingExact: set Path { entering.mode.(Mode - Seed) }
+
+// The paths that leave, and those that are put back as they were: `own` or absent (the decision
+// table).
+fun leaving: set Path { managed - coming }
+fun undone: set Path { { p: leaving | Untouched[p] } }
+
+// The home once they are.
+fun between: Path -> Digest {
+  (Path - undone) <: live + undone <: origin
 }
 
-fun queryReach: set EnvLayer {
-  (MultiEnvQuery.leftEnv + MultiEnvQuery.rightEnv).*layerExtends
+// Needs no consent: nothing is there, Gripsack's own, or the very bytes that come (#921).
+pred Free[p: Path] {
+  p.between in p.(wrote + entering.target) and no below[p].between
 }
 
-fact ValidDagLinearization {
-  let R = queryReach, ord = MultiEnvQuery.dagBefore {
-    ord in R -> R
-    no (iden & ord)
-    ord.ord in ord
-    all disj a, b: R | (a -> b) in ord or (b -> a) in ord
-    // Topological: every extended parent precedes the layer extending it
-    all x: R, p: x.layerExtends | (p -> x) in ord
-    // Deterministic left-first branch tie-break: layers reachable from leftEnv precede
-    // layers reachable only from rightEnv
-    all a: (MultiEnvQuery.leftEnv).*layerExtends, b: R - (MultiEnvQuery.leftEnv).*layerExtends |
-      (a -> b) in ord
+// What the generation displaced when it was written may be displaced again (DEP-20). One that is
+// not written yet has displaced nothing.
+pred Consented[p: Path] {
+  p not in Had + exact
+  p.between = p.(entering.displaced)
+  no below[p].between
+}
+
+// The destinations that are entered; an apply that leaves one alone is refused, a rollback not.
+fun entered: set Path { { p: comingExact | Free[p] or Now = TakeOver or Consented[p] } }
+
+// A seed is written where nothing is, or in place of Gripsack's own link.
+fun sown: set Path {
+  { p: coming - comingExact |
+      no below[p].between and (no p.between or (p.(Current.mode) = Link and p.between in p.wrote)) }
+}
+
+pred Admitted {
+  // An apply writes a generation of its own; a rollback enters one that is written.
+  Now in Apply + TakeOver => Arg not in Committed
+  Now = Rollback => Arg in Committed
+  // E0518: a path that leaves and would still be there, above what comes. Only an origin that
+  // returns gives way, and only to `--take-over`.
+  all x: leaving & above[coming] | some x.between => Now = TakeOver and x in undone
+  // E0518: a file of the user's where a directory has to be. Nothing is made for an absent path.
+  no (above[coming - entering.mode.Absent] - leaving).between
+  // E0518: a path that leaves and would still be there, or the user's directory in its place,
+  // inside what comes.
+  Now != TakeOver => no (inside + below[inside]).between
+  // E0501, E0506: drift and foreign files.
+  Now = Apply => comingExact in entered
+}
+
+// What the switch writes, and the paths it had in the ledger and still has.
+fun written: set Path { entered + sown }
+fun kept: set Path { Had & coming }
+// Managed, never Gripsack's, and now the entry's bytes: as good as its own.
+fun adopted: set Path { { p: entered & managed - Had | some p.between and p.between in p.wrote } }
+
+// Leaves from inside a destination that comes.
+fun inside: set Path { leaving & below[coming] }
+// Put back, and in the way of what is below it.
+fun yielding: set Path { undone & above[coming] }
+
+pred Switch {
+  Current' = entering
+  Committed' = Committed + entering
+  Now in Apply + TakeOver => displaced' = displaced + entering -> origin'
+  Now in Rollback + Unmanage => displaced' = displaced
+  live' = (Path - written - below[entered] - yielding) <: between + written <: entering.target
+  Had' = kept + sown + (entered - adopted)
+  origin' = kept <: origin + (entered - adopted - kept) <: between
+  seeded' = sown <: entering.target + ((kept & entering.mode.Seed) - sown) <: wrote
+  records' = records
+    // could not be put back
+    + ((leaving - undone) <: origin - live)
+    // an origin that gave way to what is below it
+    + yielding <: between
+    // an edit that a second take-over evicts
+    + (entered & kept) <: (between - wrote - entering.target - origin)
+    // what was in a directory that is taken over: it is kept aside and does not return (D-0088)
+    + below[entered] <: between
+}
+
+// ============================================================================
+// 5. Steps
+// ============================================================================
+
+pred HomeStays {
+  live' = live
+  LedgerStays
+}
+
+pred LedgerStays {
+  origin' = origin
+  seeded' = seeded
+  records' = records
+  Had' = Had
+  displaced' = displaced
+  Committed' = Committed
+  Current' = Current
+}
+
+// The user or a program, at any path the filesystem lets it write or remove, whoever manages it.
+pred EditStep {
+  some p: Path {
+    some p.live' => no (above[p] + below[p]).live
+    live' - p -> Digest = live - p -> Digest
+  }
+  LedgerStays
+}
+
+fun ledger: set Digest { Path.(origin + records) }
+
+// What `gc` keeps (gc.md). A pin of the lock is not among it: what it names is fetched again.
+fun roots: set Digest {
+  ledger + Path.(Committed.target) + Path.(Committed.displaced) + Holder.leases
+}
+
+pred StoreStep {
+  Now in switching => Store' = Store + (ledger' + Path.(entering.target)).*refs
+  Now = Gc => Store' = Store & roots.*refs
+  Now = Hold => (some h: Holder, d: Digest | leases' = leases + h -> d and Store' = Store + d.*refs)
+  Now = Drop => (some h: Holder, d: Digest | leases' = leases - h -> d)
+  Now not in switching + Gc + Hold => Store' = Store
+  Now not in Hold + Drop => leases' = leases
+}
+
+pred LockStep {
+  all plat: Platform, s: Spec {
+    // what the lock lacks is resolved, by `update` of another tool as well
+    Now in Lock + Update and no plat.pins[s] => plat.pins'[s] in plat.upstream[s]
+    // what is found takes the place of the pin; nothing found changes nothing
+    Now = Update and s in Named and some plat.pins[s]
+      => plat.pins'[s] = plat.pins[s] or some plat.pins'[s] & plat.upstream[s]
+    not (Now in Lock + Update and no plat.pins[s]) and not (Now = Update and s in Named)
+      => plat.pins'[s] = plat.pins[s]
   }
 }
-
-// Winning PatchOp (`Put*` or `MaskKey` tombstone) in single topological pass over `dagBefore`
-fun honestEvalPatch[k: ConfigKey]: lone PatchOp {
-  let declarers = { l: queryReach | some l.patch[k] },
-      winner = { w: declarers | all other: declarers - w | (other -> w) in MultiEnvQuery.dagBefore } |
-  winner.patch[k]
-}
-
-// ============================================================================
-// 3. Spec-Addressed Lock & Mutable Temporal World State
-// ============================================================================
-
-sig ToolName {}
-sig Platform {}
-sig SpecDigest {}
-sig Pin {
-  pinTree: one Digest
-}
-
-one sig Workspace {
-  envTools: EnvLayer -> ToolName -> lone SpecDigest
-}
-
-abstract sig StepKind {}
-one sig
-  StepInit,
-  StepApplyStrict,
-  StepApplyRefused,
-  StepApplyTakeOver,
-  StepRollback,
-  StepRollbackRefused,
-  StepSwitchEmpty,
-  StepUserEdit,
-  StepLockComplete,
-  StepLockUpdate,
-  StepUpstreamDrift,
-  StepLeaseAcquire,
-  StepLeaseDrop,
-  StepGc,
-  StepStutter
-extends StepKind {}
-
-one sig World {
-  // Co-inhabited persistent tree W (`live`) & active generation state
-  var live: Path -> one NodeVal,
-  var mode: Path -> lone Mode,
-  var base: Path -> lone NodeVal,
-
-  // Per-destination `origin` (k0) ledger OUTSIDE immutable generations (#945, #950)
-  var origin: Path -> lone NodeVal,
-  var coveredOrigin: Path -> lone NodeVal,
-  var displacedRecords: Path -> set Digest,
-
-  // Immutable generation history + `slot.displaced` recorded at generation commit (`DEP-20`)
-  var genDisplaced: Gen -> Path -> lone Digest,
-  var committedGens: set Gen,
-  var currentGen: lone Gen,
-
-  // `seed` creation tracking (#947)
-  var seedCreatedByGrip: set Path,
-  var seedInitVal: Path -> lone Digest,
-
-  // Phase-1 withdrawal barrier snapshot & ghost conservation ledgers
-  var phase1Live: Path -> one NodeVal,
-  var latestPreManageOrigin: Path -> lone NodeVal,
-  var userProtected: Path -> set Digest,
-
-  // Spec-Addressed Lock Lambda : (Platform x SpecDigest) -~-> Pin & Adversarial Upstream U_t
-  var lockPins: Platform -> SpecDigest -> lone Pin,
-  var upstream: Platform -> SpecDigest -> set Pin,
-  var lastUpdatedSpecs: set SpecDigest,
-
-  // Immutable Content DAG O & Typed Lease Graph R
-  var storeObjects: set Digest,
-  var extLeases: LeaseKind -> set Digest,
-
-  var lastStep: one StepKind
-}
-
-// ============================================================================
-// 4. Tree Invariant, Drift, Constant-Complement Projection & Lease Reachability
-// ============================================================================
-
-fun descendants[p: Path]: set Path { p.~(^parent) }
-fun ancestors[p: Path]: set Path { p.^parent }
-
-// Tree-structured filesystem property (`PrefixCoherent`):
-// No file, symlink, copy, seed, or WholeDir link at `p` (`L[p] != WasAbsent`) can have any live
-// node strictly below `p`. Derived from transitions, never assumed on `p1` or `World.live'`.
-pred PrefixCoherent[L: Path -> NodeVal] {
-  all p: Path | L[p] != WasAbsent => (all q: descendants[p] | L[q] = WasAbsent)
-}
-
-// Only subtree-covering modes (`WholeDirMode`, `AbsentMode`) cover descendant paths
-fun activeCoveredAncestors[p: Path, m: Path -> Mode]: set Path {
-  ancestors[p] & (m.(WholeDirMode + AbsentMode))
-}
-
-pred isOccupiedOnDisk[p: Path] {
-  World.live[p] != WasAbsent or (some q: descendants[p] | World.live[q] != WasAbsent)
-}
-
-pred isDrifted[p: Path] {
-  some World.mode[p]
-  World.mode[p] in ExactUndoMode
-  (
-    (World.mode[p] = AbsentMode and isOccupiedOnDisk[p])
-    or
-    (World.mode[p] != AbsentMode and World.live[p] != World.base[p])
-    or
-    (some a: ancestors[p] | no World.mode[a] and World.live[a] != WasAbsent)
-  )
-}
-
-pred liveMatchesTarget[p: Path, toVal: Path -> NodeVal] {
-  World.live[p] = toVal[p]
-  toVal[p] = WasAbsent => (all q: descendants[p] | World.live[q] = WasAbsent)
-}
-
-// Constant-complement `without` projection for paths in exact-undo modes (or unmanaged)
-fun withoutExactProj[p: Path]: one NodeVal {
-  (some World.coveredOrigin[p]) implies World.coveredOrigin[p]
-  else ((some World.mode[p] and World.mode[p] in ExactUndoMode) implies World.origin[p]
-        else World.live[p])
-}
-
-fun activeLeaseRoots[kinds: set LeaseKind]: set Digest {
-  let genDigests =
-    (GenLease in kinds) implies
-      (((Path.(World.base) + Path.(World.origin) + Path.(World.coveredOrigin)
-         + (World.committedGens.genTarget)[Path]
-         + Path.((World.committedGens).(World.genDisplaced))) & Digest)
-       + World.extLeases[GenLease])
-    else none,
-  dispDigests =
-    (DisplacedLease in kinds) implies (Path.(World.displacedRecords) + World.extLeases[DisplacedLease])
-    else none,
-  otherDigests = World.extLeases[kinds & (ProcLease + ProjectLease + PinLease)] |
-  genDigests + dispDigests + otherDigests
-}
-
-fun reachableFromLeases[kinds: set LeaseKind]: set Digest {
-  (activeLeaseRoots[kinds]).*refs
-}
-
-// ============================================================================
-// 5. Initial State & Frame Helpers
-// ============================================================================
-
-pred Init {
-  PrefixCoherent[World.live]
-  no World.mode
-  no World.base
-  no World.origin
-  no World.coveredOrigin
-  no World.displacedRecords
-  no World.genDisplaced
-  no World.committedGens
-  no World.currentGen
-  no World.seedCreatedByGrip
-  no World.seedInitVal
-  World.phase1Live = World.live
-  no World.latestPreManageOrigin
-  World.userProtected = { p: Path, d: Digest | World.live[p] = d }
-
-  (World.storeObjects).refs in World.storeObjects
-  no World.lockPins
-  all plat: Platform, s: SpecDigest, pin: World.upstream[plat, s] |
-    (pin.pinTree).*refs in World.storeObjects
-  no World.lastUpdatedSpecs
-  (World.extLeases[LeaseKind]).*refs in World.storeObjects
-  World.lastStep = StepInit
-}
-
-pred unchangedHome {
-  World.live' = World.live
-  World.mode' = World.mode
-  World.base' = World.base
-  World.origin' = World.origin
-  World.coveredOrigin' = World.coveredOrigin
-  World.displacedRecords' = World.displacedRecords
-  World.genDisplaced' = World.genDisplaced
-  World.committedGens' = World.committedGens
-  World.currentGen' = World.currentGen
-  World.seedCreatedByGrip' = World.seedCreatedByGrip
-  World.seedInitVal' = World.seedInitVal
-  World.phase1Live' = World.phase1Live
-  World.latestPreManageOrigin' = World.latestPreManageOrigin
-  World.userProtected' = World.userProtected
-}
-
-pred unchangedLockAndLeases {
-  World.lockPins' = World.lockPins
-  World.upstream' = World.upstream
-  World.lastUpdatedSpecs' = World.lastUpdatedSpecs
-  World.extLeases' = World.extLeases
-}
-
-// ============================================================================
-// 6. Phase 1 Withdraw + Phase 2 Install (Strict Apply, Take-Over & Rollback)
-// ============================================================================
-
-fun phase1Val[
-  p: Path,
-  toMode: Path -> Mode
-]: one NodeVal {
-  // 1. Descendant previously covered by a subtree-covering ancestor `a` (`WholeDirMode` or `AbsentMode`)
-  (some activeCoveredAncestors[p, World.mode]) implies (
-    let a = activeCoveredAncestors[p, World.mode] |
-    (no (toMode[a] & (WholeDirMode + AbsentMode)))
-      implies (
-        (not isDrifted[a] and some World.coveredOrigin[p])
-          implies World.coveredOrigin[p]
-          else World.live[p]
-      )
-      else World.live[p]
-  )
-  // 2. Path `p` leaving `SeedMode`: remove ONLY if Gripsack created `p` AND bytes equal `seedInitVal`
-  else ((World.mode[p] = SeedMode and toMode[p] != SeedMode) implies (
-    (p in World.seedCreatedByGrip and World.live[p] = World.seedInitVal[p])
-      implies WasAbsent
-      else World.live[p]
-  )
-  // 3. Path `p` leaving `ExactUndoMode`: restore `World.origin[p]` iff settled (`not isDrifted[p]`);
-  //    otherwise keep `World.live[p]` (`Unrestored`) and archive `World.origin[p]` in `displacedRecords`
-  else ((some World.mode[p] and World.mode[p] in ExactUndoMode and no (toMode[p] & ExactUndoMode)) implies (
-    (not isDrifted[p])
-      implies World.origin[p]
-      else World.live[p]
-  )
-  // 4. Otherwise `p` stays as-is into Phase 2
-  else World.live[p]))
-}
-
-fun phase1Map[toMode: Path -> Mode]: Path -> NodeVal {
-  { p: Path, v: NodeVal | v = phase1Val[p, toMode] }
-}
-
-// Whether switching to `toMode`/`toVal` encounters unconsented foreign bytes, live drift, or a
-// Phase-1 path-tree collision (`E0518`) requiring `--take-over` consent.
-// On `rollback(g)`, `allowedDisplaced` is `g.(World.genDisplaced)` (`DEP-20`); on `apply`, `none -> none`.
-pred switchNeedsConsent[
-  toMode: Path -> Mode,
-  toVal: Path -> NodeVal,
-  p1: Path -> NodeVal,
-  allowedDisplaced: Path -> Digest
-] {
-  // (a) Foreign pre-existing node at an incoming ExactUndoMode destination
-  (some p: Path |
-    (no World.mode[p] or World.mode[p] = SeedMode) and
-    some toMode[p] and toMode[p] in ExactUndoMode and
-    p1[p] != WasAbsent and p1[p] != toVal[p] and
-    not (p1[p] in allowedDisplaced[p]))
-  or
-  // (b) Live drift on an already-managed ExactUndoMode destination being updated
-  (some p: Path |
-    some World.mode[p] and World.mode[p] in ExactUndoMode and
-    some toMode[p] and toMode[p] in ExactUndoMode and
-    isDrifted[p] and not liveMatchesTarget[p, toVal])
-  or
-  // (c) Tree collision 1: incoming subtree target at `p` collides with an occupied descendant `q` in `p1`
-  (some p: Path, q: descendants[p] |
-    some toMode[p] and p1[q] != WasAbsent)
-  or
-  // (d) Tree collision 2 (`E0518`): incoming target at `q` sits strictly below an ancestor `a`
-  // where Phase 1 restored (or user placed) a regular file `p1[a] != WasAbsent`
-  (some q: Path, a: ancestors[q] |
-    some toMode[q] and no toMode[a] and p1[a] != WasAbsent)
-}
-
-pred StrictApplyRefuses[g: Gen] {
-  not (g in World.committedGens)
-  let p1 = phase1Map[g.genMode] |
-    switchNeedsConsent[g.genMode, g.genTarget, p1, none -> none]
-  unchangedHome
-  World.storeObjects' = World.storeObjects
-  unchangedLockAndLeases
-  World.lastStep' = StepApplyRefused
-}
-
-pred RollbackRefuses[g: Gen] {
-  g in World.committedGens
-  let p1 = phase1Map[g.genMode] |
-    switchNeedsConsent[g.genMode, g.genTarget, p1, g.(World.genDisplaced)]
-  unchangedHome
-  World.storeObjects' = World.storeObjects
-  unchangedLockAndLeases
-  World.lastStep' = StepRollbackRefused
-}
-
-// Core Two-Phase Switch (covers strict `apply`, `apply --take-over`, `rollback`, and `switch empty`).
-// NOTE: `PrefixCoherent` is NEVER assumed on `p1` or `World.live'` here; it is derived and proved!
-pred ExecuteSwitch[
-  gOpt: lone Gen,
-  toMode: Path -> Mode,
-  toVal: Path -> NodeVal,
-  takeOver: Bool,
-  isRollback: Bool,
-  isEmptyTarget: Bool
-] {
-  all p: Path | (some toVal[p] and toVal[p] in Digest) => (toVal[p]).*refs in World.storeObjects
-
-  // `grip rollback` has no `--take-over` flag: `isRollback = TrueBool` implies `takeOver = FalseBool`
-  isRollback = TrueBool => (
-    takeOver = FalseBool and
-    one gOpt and gOpt in World.committedGens and
-    toMode = gOpt.genMode and toVal = gOpt.genTarget
-  )
-  isEmptyTarget = TrueBool => (
-    no gOpt and no toMode and no toVal and
-    isRollback = FalseBool and takeOver = FalseBool
-  )
-  (isRollback = FalseBool and isEmptyTarget = FalseBool) => (
-    one gOpt and not (gOpt in World.committedGens) and
-    toMode = gOpt.genMode and toVal = gOpt.genTarget
-  )
-
-  let allowedDisp = ((isRollback = TrueBool) implies gOpt.(World.genDisplaced) else (none -> none)),
-      p1 = phase1Map[toMode] {
-    World.phase1Live' = p1
-
-    // Single-file modes (`LinkMode`, `CopyMode`, `SeedMode`) never displace a non-empty directory
-    // (`E0506`), with or without `--take-over`; only `WholeDirMode` or `AbsentMode` may cover a subtree.
-    all p: Path |
-      (some toMode[p] and toMode[p] in (LinkMode + CopyMode + SeedMode))
-        => (all q: descendants[p] | p1[q] = WasAbsent)
-
-    // Consent enforcement: without `--take-over` (`takeOver = FalseBool`), neither strict `apply`
-    // nor `rollback` can proceed if `switchNeedsConsent` holds!
-    (isEmptyTarget = FalseBool and switchNeedsConsent[toMode, toVal, p1, allowedDisp])
-      => takeOver = TrueBool
-
-    World.mode' = toMode
-    World.base' = toVal
-
-    all p: Path {
-      let covAnc = activeCoveredAncestors[p, toMode],
-          hasManagedDesc = { q: descendants[p] | some toMode[q] } |
-
-      // Branch 1: `p` sits strictly below a target `WholeDirMode` or `AbsentMode` ancestor
-      (some covAnc) => {
-        no World.origin'[p]
-        no World.latestPreManageOrigin'[p]
-        not (p in World.seedCreatedByGrip')
-        no World.seedInitVal'[p]
-        World.live'[p] = WasAbsent
-        (covAnc in World.mode.(WholeDirMode + AbsentMode) and some World.coveredOrigin[p])
-          implies World.coveredOrigin'[p] = World.coveredOrigin[p]
-          else ((covAnc in World.mode.ExactUndoMode)
-                  implies World.coveredOrigin'[p] = WasAbsent
-                  else World.coveredOrigin'[p] = p1[p])
-      }
-
-      // Branch 2: `p` is an unmanaged ancestor above an incoming managed descendant (`E0518` take-over)
-      else (no toMode[p] and some hasManagedDesc) => {
-        no World.origin'[p]
-        no World.coveredOrigin'[p]
-        no World.latestPreManageOrigin'[p]
-        not (p in World.seedCreatedByGrip')
-        no World.seedInitVal'[p]
-        World.live'[p] = WasAbsent
-      }
-
-      // Branch 3: `p` is ordinary unmanaged in `toMode`
-      else (no toMode[p]) => {
-        no World.origin'[p]
-        no World.coveredOrigin'[p]
-        no World.latestPreManageOrigin'[p]
-        not (p in World.seedCreatedByGrip')
-        no World.seedInitVal'[p]
-        World.live'[p] = p1[p]
-      }
-
-      // Branch 4: `p` is managed in `SeedMode` in `toMode`
-      else (toMode[p] = SeedMode) => {
-        no World.coveredOrigin'[p]
-        no World.latestPreManageOrigin'[p]
-        World.origin'[p] = WasAbsent
-        (p1[p] = WasAbsent) => {
-          World.live'[p] = toVal[p]
-          p in World.seedCreatedByGrip'
-          World.seedInitVal'[p] = (toVal[p] & Digest)
-        } else {
-          World.live'[p] = p1[p]
-          (World.mode[p] = SeedMode and p in World.seedCreatedByGrip)
-            implies (p in World.seedCreatedByGrip' and World.seedInitVal'[p] = World.seedInitVal[p])
-            else (not (p in World.seedCreatedByGrip') and no World.seedInitVal'[p])
-        }
-      }
-
-      // Branch 5: `p` is managed in `ExactUndoMode` (`LinkMode`, `WholeDirMode`, `CopyMode`, `AbsentMode`)
-      else {
-        no World.coveredOrigin'[p]
-        not (p in World.seedCreatedByGrip')
-        no World.seedInitVal'[p]
-        World.live'[p] = toVal[p]
-
-        // Subcase 5a: `unmanaged (or SeedMode) -> ExactUndoMode` captures `p1[p]` (including equal bytes, #921)
-        (no World.mode[p] or World.mode[p] = SeedMode) => {
-          World.latestPreManageOrigin'[p] = p1[p]
-          World.origin'[p] = p1[p]
-        }
-
-        // Subcase 5b: `ExactUndoMode -> ExactUndoMode` preserves `World.origin[p]` across updates,
-        // `--take-over` double-displacements, and `rollback`
-        else {
-          World.latestPreManageOrigin'[p] = World.latestPreManageOrigin[p]
-          World.origin'[p] = World.origin[p]
-        }
-      }
-    }
-
-    // Archive displaced user bytes, intermediate take-over drift, unrestored origins, and blocking tree files
-    all p: Path |
-      let covAnc = activeCoveredAncestors[p, toMode],
-          oldCovAnc = activeCoveredAncestors[p, World.mode],
-          hasManagedDesc = { q: descendants[p] | some toMode[q] },
-          newlyArchived =
-            // Displaced pre-existing foreign node at newly managed ExactUndoMode path
-            (((no World.mode[p] or World.mode[p] = SeedMode) and some toMode[p] and toMode[p] in ExactUndoMode
-              and p1[p] != toVal[p])
-                implies (p1[p] & Digest) else none)
-            // Evicted intermediate edit on drifted `ExactUndoMode -> ExactUndoMode` (take-over or `same, not own`)
-            + ((isDrifted[p] and (takeOver = TrueBool or liveMatchesTarget[p, toVal])
-                and some toMode[p] and toMode[p] in ExactUndoMode)
-                implies (World.live[p] & Digest) else none)
-            // Unrestored `origin[p]` when a drifted or ancestor-blocked path leaves `ExactUndoMode`
-            + ((isDrifted[p] and no (toMode[p] & ExactUndoMode))
-                implies (World.origin[p] & Digest) else none)
-            // Unrestored `coveredOrigin[p]` when a drifted/ancestor-blocked covering ancestor leaves subtree mode
-            + ((some oldCovAnc and no (toMode[oldCovAnc] & (WholeDirMode + AbsentMode)) and isDrifted[oldCovAnc])
-                implies (World.coveredOrigin[p] & Digest) else none)
-            // Occupied descendant `p1[p]` captured/evicted under a target `WholeDirMode` or `AbsentMode` ancestor
-            + ((some covAnc)
-                implies (p1[p] & Digest) else none)
-            // Blocking ancestor file `p1[p]` displaced under `--take-over` (`E0518`)
-            + ((no toMode[p] and some hasManagedDesc and takeOver = TrueBool)
-                implies (p1[p] & Digest) else none) |
-      World.displacedRecords'[p] = World.displacedRecords[p] + newlyArchived
-
-    // Commit generation metadata (immutable once in `committedGens`)
-    (isEmptyTarget = TrueBool) => {
-      World.committedGens' = World.committedGens
-      no World.currentGen'
-      World.genDisplaced' = World.genDisplaced
-    } else (isRollback = TrueBool) => {
-      World.committedGens' = World.committedGens
-      World.currentGen' = gOpt
-      World.genDisplaced' = World.genDisplaced
-    } else {
-      World.committedGens' = World.committedGens + gOpt
-      World.currentGen' = gOpt
-      World.genDisplaced' =
-        (World.genDisplaced - (gOpt -> Path -> Digest))
-        + { g: gOpt, p: Path, d: Digest |
-            takeOver = TrueBool and
-            (no World.mode[p] or World.mode[p] = SeedMode) and
-            some toMode[p] and toMode[p] in ExactUndoMode and
-            p1[p] = d and d != toVal[p] }
-    }
-
-    let captured =
-      ((Path.(World.origin') + Path.(World.coveredOrigin') + Path.((World.committedGens').(World.genDisplaced'))) & Digest)
-      + Path.(World.displacedRecords') |
-    World.storeObjects' = World.storeObjects + captured.*refs
-  }
-
-  World.userProtected' = World.userProtected
-  unchangedLockAndLeases
-  World.lastStep' =
-    ((isEmptyTarget = TrueBool) implies StepSwitchEmpty
-     else ((isRollback = TrueBool) implies StepRollback
-           else ((takeOver = TrueBool) implies StepApplyTakeOver else StepApplyStrict)))
-}
-
-// Concurrent user or stateful application edit/delete in `$HOME` (Host Assumption H6: by-path writer).
-// Unrestricted by Gripsack ownership: the adversary may create, overwrite, or `rm` (`WasAbsent`) any
-// path `p` wherever physically allowed by the POSIX prefix tree (`live[anc] = WasAbsent` and
-// `live[desc] = WasAbsent`), including below an `AbsentMode` or user-deleted managed ancestor!
-pred UserOrAppEdit[p: Path, vNew: NodeVal] {
-  all a: ancestors[p] | World.live[a] = WasAbsent
-  all q: descendants[p] | World.live[q] = WasAbsent
-  World.live[p] != vNew
-
-  World.live' = World.live ++ (p -> vNew)
-  World.mode' = World.mode
-  World.base' = World.base
-  World.origin' = World.origin
-  World.coveredOrigin' = World.coveredOrigin
-  World.displacedRecords' = World.displacedRecords
-  World.genDisplaced' = World.genDisplaced
-  World.committedGens' = World.committedGens
-  World.currentGen' = World.currentGen
-  World.seedCreatedByGrip' = World.seedCreatedByGrip
-  World.seedInitVal' = World.seedInitVal
-  World.phase1Live' = World.phase1Live
-  World.latestPreManageOrigin' = World.latestPreManageOrigin
-
-  let keptByGrip = (World.origin[p] + World.coveredOrigin[p] + World.displacedRecords[p]) & Digest,
-      matchesGripRemovable =
-        ((some World.mode[p] and World.mode[p] in ExactUndoMode and vNew = World.base[p])
-         or (World.mode[p] = SeedMode and p in World.seedCreatedByGrip and vNew = World.seedInitVal[p])),
-      addedUserByte = (matchesGripRemovable implies none else (vNew & Digest)) |
-  World.userProtected' =
-    (World.userProtected - (p -> Digest))
-    + (p -> ((World.userProtected[p] - (World.live[p] - keptByGrip)) + addedUserByte))
-
-  World.storeObjects' = World.storeObjects
-  unchangedLockAndLeases
-  World.lastStep' = StepUserEdit
-}
-
-// Spec-Addressed Lock Completion (`grip lock`) & Update (`grip update S`)
-pred LockComplete {
-  some plat: Platform, s: SpecDigest | some World.upstream[plat, s]
-  all plat: Platform, s: SpecDigest {
-    (no World.lockPins[plat, s] and some World.upstream[plat, s]) => {
-      one World.lockPins'[plat, s]
-      World.lockPins'[plat, s] in World.upstream[plat, s]
-    }
-    (no World.lockPins[plat, s] and no World.upstream[plat, s]) => {
-      no World.lockPins'[plat, s]
-    }
-    (some World.lockPins[plat, s]) => {
-      World.lockPins'[plat, s] = World.lockPins[plat, s]
-    }
-  }
-  World.lockPins' != World.lockPins
-  unchangedHome
-  World.upstream' = World.upstream
-  no World.lastUpdatedSpecs'
-  let newlyLockedTrees = ((Platform.(World.lockPins'))[SpecDigest]).pinTree |
-  World.storeObjects' = World.storeObjects + newlyLockedTrees.*refs
-  World.extLeases' = World.extLeases
-  World.lastStep' = StepLockComplete
-}
-
-pred LockUpdate {
-  some World.lastUpdatedSpecs'
-  all plat: Platform, s: SpecDigest {
-    (s in World.lastUpdatedSpecs' and some World.upstream[plat, s]) => {
-      one World.lockPins'[plat, s]
-      World.lockPins'[plat, s] in World.upstream[plat, s]
-    } else {
-      World.lockPins'[plat, s] = World.lockPins[plat, s]
-    }
-  }
-  World.lockPins' != World.lockPins
-  unchangedHome
-  World.upstream' = World.upstream
-  let newlyLockedTrees = ((Platform.(World.lockPins'))[SpecDigest]).pinTree |
-  World.storeObjects' = World.storeObjects + newlyLockedTrees.*refs
-  World.extLeases' = World.extLeases
-  World.lastStep' = StepLockUpdate
-}
-
-pred UpstreamDrift[plat: Platform, s: SpecDigest, pNew: Pin] {
-  not (pNew in World.upstream[plat, s])
-  World.upstream' = World.upstream + (plat -> s -> pNew)
-  World.storeObjects' = World.storeObjects + (pNew.pinTree).*refs
-  unchangedHome
-  World.lockPins' = World.lockPins
-  World.lastUpdatedSpecs' = World.lastUpdatedSpecs
-  World.extLeases' = World.extLeases
-  World.lastStep' = StepUpstreamDrift
-}
-
-pred LeaseAcquire[k: LeaseKind, d: Digest] {
-  d in World.storeObjects
-  not (d in World.extLeases[k])
-  World.extLeases' = World.extLeases + (k -> d)
-  unchangedHome
-  World.storeObjects' = World.storeObjects
-  World.lockPins' = World.lockPins
-  World.upstream' = World.upstream
-  World.lastUpdatedSpecs' = World.lastUpdatedSpecs
-  World.lastStep' = StepLeaseAcquire
-}
-
-pred LeaseDrop[k: LeaseKind, d: Digest] {
-  k in (GenLease + ProcLease + ProjectLease + PinLease)
-  d in World.extLeases[k]
-  World.extLeases' = World.extLeases - (k -> d)
-  unchangedHome
-  World.storeObjects' = World.storeObjects
-  World.lockPins' = World.lockPins
-  World.upstream' = World.upstream
-  World.lastUpdatedSpecs' = World.lastUpdatedSpecs
-  World.lastStep' = StepLeaseDrop
-}
-
-pred GcStep {
-  let kept = reachableFromLeases[LeaseKind] |
-  World.storeObjects != (World.storeObjects & kept) and
-  World.storeObjects' = World.storeObjects & kept
-  unchangedHome
-  unchangedLockAndLeases
-  World.lastStep' = StepGc
-}
-
-pred Stutter {
-  unchangedHome
-  World.storeObjects' = World.storeObjects
-  unchangedLockAndLeases
-  World.lastStep' = StepStutter
-}
-
-// ============================================================================
-// 7. Temporal Transition Fact
-// ============================================================================
 
 fact Traces {
-  Init
-  always (
-    (some g: Gen, take: Bool |
-      ExecuteSwitch[g, g.genMode, g.genTarget, take, FalseBool, FalseBool])
-    or (some g: Gen |
-      ExecuteSwitch[g, g.genMode, g.genTarget, FalseBool, TrueBool, FalseBool])
-    or ExecuteSwitch[none, none -> none, none -> none, FalseBool, FalseBool, TrueBool]
-    or (some g: Gen | StrictApplyRefuses[g])
-    or (some g: Gen | RollbackRefuses[g])
-    or (some p: Path, v: NodeVal | UserOrAppEdit[p, v])
-    or LockComplete
-    or LockUpdate
-    or (some plat: Platform, s: SpecDigest, pin: Pin | UpstreamDrift[plat, s, pin])
-    or (some k: LeaseKind, d: Digest | LeaseAcquire[k, d])
-    or (some k: LeaseKind, d: Digest | LeaseDrop[k, d])
-    or GcStep
-    or Stutter
-  )
+  // Nothing is deployed, held or locked yet. The home and the store are any.
+  Tree[live]
+  no Current
+  no Committed
+  no Had
+  no origin + seeded + records
+  no displaced
+  no leases
+  no pins
+  always {
+    Now in switching and Admitted => Switch
+    Now in switching and not Admitted => HomeStays
+    Now = Edit => EditStep
+    Now not in switching + Edit => HomeStays
+    StoreStep
+    LockStep
+  }
 }
 
 // ============================================================================
-// 8. Non-Vacuity Happy-Path Witnesses (MUST be SAT -> expect 1)
+// 6. Laws
 // ============================================================================
 
-// Witness 1: Rollback across unmanage+edit restores latest origin `z` (#950 Decision 1), plus diamond DAG
-pred HappyPathOriginAcrossRollback {
-  some b: EnvLayer, k: ConfigKey |
-    let l1 = MultiEnvQuery.leftEnv, l2 = MultiEnvQuery.rightEnv |
-    l1 != l2 and b in l1.layerExtends and b in l2.layerExtends and
-    b.patch[k] = PutBase and l1.patch[k] = PutOverride and no l2.patch[k] and
-    honestEvalPatch[k] = PutOverride
-  some p: Path, disj x, z: Digest |
-    World.live[p] = x and
-    eventually (
-      some World.mode[p] and World.mode[p] in ExactUndoMode and
-      eventually (
-        World.lastStep = StepSwitchEmpty and World.live[p] = x and
-        eventually (
-          World.lastStep = StepUserEdit and World.live[p] = z and
-          eventually (
-            some World.mode[p] and World.mode[p] in ExactUndoMode and
-            eventually (
-              World.lastStep = StepRollback and
-              eventually (World.lastStep = StepSwitchEmpty and World.live[p] = z)
-            )
-          )
-        )
-      )
-    )
+// No generation in force names `p` or a path above it: it is the user's alone.
+pred Users[p: Path] { no (p + above[p]) & managed }
+// Gripsack manages `p` and it shows exactly what the generation says.
+pred Shows[p: Path] {
+  p in exact
+  p.live = p.(Current.target)
+  no (above[p] + below[p]).live
 }
-run HappyPathOriginAcrossRollback for 3 but 2 Path, 2 Gen, 4 NodeVal, 3 Digest, 3 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 2 SpecDigest, 2 Pin, 7 steps expect 1
 
-// Witness 2: Non-trivial nested tree transitions (WholeDirMode covering nested user file -> restored
-// on unmanage, plus `E0518` refusal vs `--take-over`, confirming line-463 non-vacuity)
-pred HappyPathNestedTreeAndCoveredRestore {
-  some disj a, q: Path, d: Digest |
-    q.parent = a and World.live[q] = d and
-    eventually (
-      World.mode[a] = WholeDirMode and World.coveredOrigin[q] = d and World.live[q] = WasAbsent and
-      eventually (World.lastStep = StepSwitchEmpty and World.live[q] = d)
-    )
+// L8. A path that Gripsack took, and that then showed its entry, shows when it is let go what stood
+// there when it was taken, whatever was updated, edited, taken over again or rolled back in between.
+// The checked scope has two generations, so at most two applies. Taken is the first switch after
+// which the path shows its entry: a rollback may have left a file there before.
+// A directory is not covered. What was in one that is taken over goes to a record and does not
+// return (deploy.md, D-0088): NothingLost has it.
+fun taken: set Path {
+  { q: Path | Now in switching and after Shows[q]
+      and ((q in exact and q.live != q.(Current.target)) since Users[q]) }
 }
-run HappyPathNestedTreeAndCoveredRestore for 3 but 2 Path, 2 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 5 steps expect 1
 
-// Witness 3: `DEP-20` rollback re-entry over originally consented `genDisplaced` vs refusal on foreign edit
-pred HappyPathRollbackDep20AndRefusal {
-  some p: Path, disj x, z: Digest |
-    World.live[p] = x and
-    eventually (
-      World.lastStep = StepApplyTakeOver and some World.mode[p] and
-      eventually (
-        World.lastStep = StepSwitchEmpty and World.live[p] = x and
-        eventually (
-          World.lastStep = StepRollback and some World.mode[p] and World.origin[p] = x and
-          eventually (
-            World.lastStep = StepSwitchEmpty and World.live[p] = x and
-            eventually (
-              World.lastStep = StepUserEdit and World.live[p] = z and
-              after (World.lastStep = StepRollbackRefused and World.live[p] = z)
-            )
-          )
-        )
-      )
-    )
+assert OriginReturns {
+  always all p: Path |
+    (Shows[p] and after (Users[p] and no below[p] & managed) and (p in exact since p in taken))
+      => all x: Digest |
+        (after x in p.live) iff (p in exact since (p in taken and x in p.live))
+  // what Gripsack wrote is never taken for what was there before it (DEP-59)
+  always all p: Path | no p.(origin' - origin) & p.wrote
 }
-run HappyPathRollbackDep20AndRefusal for 3 but 1 Path, 1 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 8 steps expect 1
 
-// ============================================================================
-// 9. Core Non-Tautological Safety & Soundness Assertions (MUST be UNSAT -> expect 0)
-// ============================================================================
-
-// 1. L8 (#945, #950): `origin` lives per-path OUTSIDE generations — captured on entry into
-//    `ExactUndoMode`, invariant across all `ExactUndoMode -> ExactUndoMode` updates, `--take-over`
-//    double-displacements, and `rollback`s, and restored to `live'` on settled unmanage.
-assert DoubleDisplacePreservesOrigin {
-  always (
-    all p: Path |
-      (some World.mode[p] and World.mode[p] in ExactUndoMode) =>
-        World.origin[p] = World.latestPreManageOrigin[p]
-  ) and always (
-    all p: Path |
-      (some World.mode[p] and World.mode[p] in ExactUndoMode and
-       some World.mode'[p] and World.mode'[p] in ExactUndoMode) =>
-        World.origin'[p] = World.origin[p]
-  )
-}
-check DoubleDisplacePreservesOrigin for 3 but 2 Path, 2 Gen, 5 NodeVal, 4 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 7 steps expect 0
-
-// 2. L6 (#947, #950): Constant-complement `without` invariance scoped honestly to exact-undo modes
-pred isPathOrAncestorDrifted[p: Path] {
-  isDrifted[p] or (some a: ancestors[p] | isDrifted[a])
+// L6. What the files of the home would be without Gripsack: the constant complement of the
+// exact-undo modes. Not a law of consent, nor of a directory that is taken over.
+fun without: Path -> Digest {
+  (Path - Had - below[Had]) <: live + Had <: origin
 }
 
 assert WithoutInvariantAcrossSwitches {
-  always (
-    (World.lastStep' in (StepApplyStrict + StepApplyTakeOver + StepRollback + StepSwitchEmpty)) =>
-      (all p: Path |
-        (not isPathOrAncestorDrifted[p] and
-         World.mode[p] != SeedMode and World.mode'[p] != SeedMode and
-         (all a: ancestors[p] | World.mode[a] != SeedMode and World.mode'[a] != SeedMode) and
-         not (some q: descendants[p] | some World.mode'[q] and no World.mode'[p] and World.phase1Live'[p] != WasAbsent))
-          => (withoutExactProj[p])' = withoutExactProj[p])
-  )
+  always (Now in switching => all p: Path {
+    // an edit at a path that leaves stays, in place of the origin (NothingLost has the origin)
+    (no x: (p + above[p]) & managed - managed' | not Untouched[x])
+    // with consent, an origin gives way to what comes below it, and a directory to what comes
+    // over it
+    and not (Now = TakeOver and p in above[managed'] + below[managed'])
+    // a path Gripsack never had, where the user wrote the entry's own bytes
+    and not (p in exact - Had and some p.live and p.live in p.wrote)
+      => p.without' = p.without
+  })
 }
-check WithoutInvariantAcrossSwitches for 3 but 2 Path, 2 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 6 steps expect 0
 
-// 3. L9: Nothing user/app-authored is ever lost under free `$HOME` edits/deletions & switches
+// L9. Whatever a command removes or replaces was Gripsack's own or survives: in the home, as an
+// origin or in a record. Bytes equal to the entry count as Gripsack's, also at a path that a
+// rollback left alone and where the user wrote them: such a file goes without a record (#989).
+// That what the ledger names can be read is CollectionRespectsLeases.
 assert NothingLost {
-  always (
-    all p: Path, d: World.userProtected[p] |
-      d in (World.live[p] + World.origin[p] + World.coveredOrigin[p] + World.displacedRecords[p])
-      and (d in (World.origin[p] + World.coveredOrigin[p] + World.displacedRecords[p])
-            => d in World.storeObjects)
-  )
+  always all p: Path {
+    p.(origin + records) in p.(live' + origin' + records')
+    Now != Edit => p.live - p.wrote in p.(live' + origin' + records')
+    // and a record is of the user's, and of nothing that is an origin or in its place again
+    p.(records' - records) in p.(live - wrote + origin) - p.origin' - (p - managed').live'
+  }
 }
-check NothingLost for 3 but 2 Path, 2 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 6 steps expect 0
 
-// 4. L7 & DEP-20: Default strict `apply` AND `rollback` (which has no `--take-over` flag) never
-//    overwrite unconsented foreign files, drifted managed subtrees, or blocking unmanaged nodes
+// L7, DEP-20. Without `--take-over` nothing of the user's is replaced, but for the very file
+// that the generation of a rollback displaced when it was written. So for an apply of a new
+// generation and a rollback, in the model. The code also replaces an origin that the user put back
+// by hand (#988).
 assert StrictAndRollbackHonorConsent {
-  always (
-    (World.lastStep' = StepApplyStrict => (
-      (all p: Path |
-        ((no World.mode[p] or World.mode[p] = SeedMode) and some World.mode'[p] and World.mode'[p] in ExactUndoMode)
-          => (World.phase1Live'[p] = WasAbsent or World.phase1Live'[p] = World.base'[p]))
-      and
-      (all p: Path |
-        (isDrifted[p] and some World.mode'[p] and World.mode'[p] in ExactUndoMode)
-          => (World.live'[p] = World.live[p] and (all q: descendants[p] | World.live'[q] = World.live[q])))
-      and
-      (all q: Path |
-        (no World.mode[q] and no activeCoveredAncestors[q, World.mode] and World.live[q] in Digest)
-          => (World.live'[q] = World.live[q] or (some World.mode'[q] and World.base'[q] = World.live[q])))
-    ))
-    and
-    (World.lastStep' = StepRollback => (
-      (all p: Path |
-        ((no World.mode[p] or World.mode[p] = SeedMode) and some World.mode'[p] and World.mode'[p] in ExactUndoMode)
-          => (World.phase1Live'[p] in (WasAbsent + World.base'[p] + ((World.currentGen').(World.genDisplaced))[p])))
-      and
-      (all p: Path |
-        (isDrifted[p] and some World.mode'[p] and World.mode'[p] in ExactUndoMode)
-          => (World.live'[p] = World.live[p] and (all q: descendants[p] | World.live'[q] = World.live[q])))
-      and
-      (all q: Path |
-        (no World.mode[q] and no activeCoveredAncestors[q, World.mode] and World.live[q] in Digest)
-          => (World.live'[q] = World.live[q]
-              or (some World.mode'[q] and (World.base'[q] = World.live[q] or World.live[q] in ((World.currentGen').(World.genDisplaced))[q]))))
-    ))
-  )
+  // a strict apply changes no file that is not Gripsack's
+  always all p: Path |
+    Now = Apply and p.live not in p.wrote => p.live' = p.live
+  // an edited path that is let go is left as it is, by every command
+  always all p: Path |
+    Now in switching and p.live not in p.wrote and no (p + above[p] + below[p]) & managed'
+      => p.live' = p.live
+  // what comes back when a path is let go is there afterwards, and not under what comes
+  always all p: managed - managed' |
+    Now in switching - TakeOver and Untouched[p] => p.live' = p.origin
+  // nothing that is let go stays above what comes, nor inside it, where the user may have made a
+  // directory of it (E0518)
+  always all p: managed - managed' | Now in switching - TakeOver and some p.live' => no below[p] & managed'
+  always all p: (managed - managed') & below[managed'] | Now in switching - TakeOver => no (p + below[p]).live'
+  // consent is to what stands at a path that comes or inside it, not above it (D-0133)
+  always all p: Path |
+    Now in switching and some p.live - p.wrote - p.live' => p in managed' + below[managed']
+  // a rollback replaces a file only if the user agreed to it when its generation was written
+  always all p: Path, x: Digest, g: Arg |
+    Now = Rollback and x in p.live - p.wrote - p.live'
+      => p not in Had and once (g not in Committed and after (g in Committed and x in p.origin))
+  // and then it does
+  always all p: Path, x: Digest, g: Arg |
+    Now = Rollback and g = Current' and p in exact' and Users[p] and x in p.live
+    and once (g not in Committed and after (g in Committed and x in p.origin))
+      => (after Shows[p])
 }
-check StrictAndRollbackHonorConsent for 3 but 2 Path, 2 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 6 steps expect 0
 
-// 5. L12 (#947): `seed` writes once iff absent, never overwrites modified files, and removes on
-//    unmanage ONLY if Gripsack created the file and its bytes remain equal to `seedInitVal`
+// L7. An apply is refused and changes nothing, or the whole home is the generation's: every path
+// shows its entry, but for a seed that found something and an absent path below a file of the
+// user's, where nothing can be. Paths that are let go are not in it.
+// The first half is how a refusal is written in this model (`HomeStays`); the second is the law.
+assert AllOrNothing {
+  always (Now in Apply + TakeOver and Current' = Current
+    => live' = live and origin' = origin and records' = records)
+  always (Now in Apply + TakeOver and Current' != Current
+    => all p: managed' | (after Shows[p])
+         or (p not in exact' and some (p + below[p]).live')
+         or (p.(Current'.mode) = Absent and no (p + below[p]).live'))
+}
+
+// L12. A seed is written where nothing is, or over Gripsack's own link, and only there. When its
+// path is let go it goes if Gripsack made the file and it is as it was made; one that was changed
+// and one that was found stay.
+pred Seeded[p: Path] { p.(Current.mode) = Seed }
+
 assert SeedNeverOverwritesAppEdit {
-  always (
-    all p: Path |
-      (World.lastStep' in (StepApplyStrict + StepApplyTakeOver + StepRollback) and
-       World.mode'[p] = SeedMode and World.phase1Live'[p] != WasAbsent)
-        => World.live'[p] = World.phase1Live'[p]
-  ) and always (
-    all p: Path |
-      (World.lastStep' in (StepApplyStrict + StepApplyTakeOver + StepRollback + StepSwitchEmpty) and
-       World.mode[p] = SeedMode and no World.mode'[p] and
-       no activeCoveredAncestors[p, World.mode'] and
-       not (some q: descendants[p] | some World.mode'[q]) and
-       not (p in World.seedCreatedByGrip and World.live[p] = World.seedInitVal[p]))
-        => World.live'[p] = World.live[p]
-  )
+  always all p: Path |
+    Now in switching and (after Seeded[p]) and some p.live and not (p.(Current.mode) = Link and p.live in p.wrote)
+      => p.live' = p.live
+  // nothing is there, the user removed the seed, or Gripsack's own link was there
+  always all p: Path |
+    Now in switching and Current' != Current and (after Seeded[p])
+    and (no p.live or (p.(Current.mode) = Link and p.live in p.wrote))
+      => p.live' = p.(Current'.target) or some below[p].live'
+  // Gripsack made the file, and it is as it was made
+  always all p: Path, x: Digest |
+    ((Seeded[p] and x in p.live) since (Users[p] and no p.live and after (Seeded[p] and x in p.live)))
+    and after (Users[p] and no below[p] & managed) and Now in switching
+      => no p.live'
+  // Gripsack made the file, and it is not as it was made
+  always all p: Path, x: p.live, y: Digest - x |
+    ((Seeded[p] and not (Now in switching and no p.live and after some p.live))
+      since (Now in switching and no p.live and after (Seeded[p] and y in p.live)))
+    and after (Users[p] and no below[p] & managed) and Now in switching
+      => p.live' = x
+  // Gripsack found a file, equal to the seed or not
+  always all p: Path |
+    ((Seeded[p] and some p.live) since (Users[p] and some p.live and after Seeded[p]))
+    and after (Users[p] and no below[p] & managed) and Now in switching
+      => p.live' = p.live
 }
-check SeedNeverOverwritesAppEdit for 3 but 2 Path, 2 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 6 steps expect 0
 
-// 6. Derived Tree Coherence (#946): zero file-under-file at Init, Phase-1 barrier, or post-Phase-2
+// #946. Nothing is ever below a file: in the home, and when what leaves is gone and nothing has
+// come yet. No step of a switch assumes it; `EditStep` and the first state do, as the filesystem
+// does.
 assert TreePathNoFileUnderFile {
-  always (
-    PrefixCoherent[World.live] and
-    PrefixCoherent[World.phase1Live]
-  )
+  always Tree[live]
+  always (Now in switching and Current' != Current => Tree[between])
 }
-check TreePathNoFileUnderFile for 3 but 3 Path, 2 Gen, 4 NodeVal, 3 Digest, 1 EnvLayer, 1 ConfigKey, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 6 steps expect 0
 
-// 7. L1 (#954): `-e L1,L2` DAG linearization applies shared base `B` at most once (preserving
-//    `L1`'s override or `MaskKey` tombstone when `L2`'s non-shared branch is silent on `k`), and
-//    gives rightmost `L2` precedence when `L2` itself overrides `k` without descendants overriding `k`.
-assert DiamondLayerLinearizedOnce {
-  (all b: EnvLayer, k: ConfigKey |
-    let l1 = MultiEnvQuery.leftEnv, l2 = MultiEnvQuery.rightEnv |
-    (l1 != l2 and not (l1 in l2.^layerExtends) and not (l2 in l1.^layerExtends) and
-     b in l1.^layerExtends and b in l2.^layerExtends and
-     some b.patch[k] and some l1.patch[k] and l1.patch[k] != b.patch[k] and
-     (all x: (l2.*layerExtends - l1.*layerExtends) | no x.patch[k]))
-      => honestEvalPatch[k] = l1.patch[k])
-  and
-  (all k: ConfigKey |
-    let l1 = MultiEnvQuery.leftEnv, l2 = MultiEnvQuery.rightEnv |
-    (l1 != l2 and not (l2 in l1.^layerExtends) and
-     some l1.patch[k] and some l2.patch[k] and l1.patch[k] != l2.patch[k])
-      => honestEvalPatch[k] = l2.patch[k])
+// L2. A held pin is what upstream offered when the lock first had the spec, or when an update that
+// named it last changed it, whatever upstream offers since. And no command drops a pin. Together:
+// no command but an `update` that names a spec changes its pin.
+assert PinsMoveOnlyByUpdate {
+  always all plat: Platform, s: Spec, x: plat.pins[s] |
+    before ((not (Now = Update and s in Named and plat.pins'[s] != plat.pins[s]))
+      since (x in plat.upstream[s]
+             and ((Now in Lock + Update and no plat.pins[s]) or (Now = Update and s in Named))))
+  always all plat: Platform, s: Spec | (once some plat.pins[s]) => some plat.pins[s]
 }
-check DiamondLayerLinearizedOnce for 4 but 4 EnvLayer, 2 ConfigKey, 1 Path, 1 Gen, 2 NodeVal, 1 Digest, 1 ToolName, 1 Platform, 1 SpecDigest, 1 Pin, 2 steps expect 0
 
-// 8. L2 & L13: No step except `StepLockUpdate` naming `s` ever moves an existing pin `(plat, s)`,
-//    and `gc` preserves Merkle closure and all 5 lease kinds
-assert SpecLockAndCalmLeaseSafety {
-  always (
-    (all plat: Platform, s: SpecDigest |
-      (some World.lockPins[plat, s] and World.lockPins'[plat, s] != World.lockPins[plat, s])
-        => (World.lastStep' = StepLockUpdate and s in World.lastUpdatedSpecs'))
-    and
-    (World.storeObjects).refs in World.storeObjects
-    and
-    reachableFromLeases[LeaseKind] in World.storeObjects
-    and
-    (World.lastStep' != StepGc => World.storeObjects in World.storeObjects')
-  )
+// L13, L14. The store has everything that a lease, a file kept for the user or a generation
+// reaches, whatever was collected: a rollback finds every object of its generation, and gc alone
+// does not bring about E0508.
+assert CollectionRespectsLeases {
+  always all h: Holder | h.leases.*refs in Store
+  always all g: Committed | Path.(g.target + g.displaced).*refs in Store
+  always Path.(origin + records).*refs in Store
 }
-check SpecLockAndCalmLeaseSafety for 3 but 2 Path, 1 Gen, 4 NodeVal, 3 Digest, 2 EnvLayer, 1 ConfigKey, 1 ToolName, 2 Platform, 2 SpecDigest, 2 Pin, 6 steps expect 0
+
+// ============================================================================
+// 7. Attacks
+//
+// Each run shows that one scenario can be reached. An attempt that succeeds is seen by its result,
+// and one that is refused by the state it is made in, where only the guard it is about refuses.
+// ============================================================================
+
+// The user replaces the file between two generations; the older one knows only the first file.
+pred AttackStaleOrigin {
+  some p: Path, disj x, z: Digest {
+    p.live = x and Now = TakeOver
+    and after (Shows[p] and x in p.(Current.displaced) and Now = Unmanage
+    and after (p.live = x and Now = Edit
+    and after (p.live = z and Now = TakeOver
+    and after (Shows[p] and Now = Rollback and x in p.(Arg.displaced)
+    and after (Shows[p] and Now = Unmanage
+    and after (p.live = z))))))
+  }
+}
+
+// An edit under a first and a second take-over: the edit is recorded, the first file returns.
+pred AttackSecondTakeOver {
+  some p: Path, disj x, y: Digest {
+    p.live = x and Now = TakeOver
+    and after (Shows[p] and Now = Edit
+    and after (p.live = y and y not in p.wrote and Now = TakeOver
+    and after (Shows[p] and y in p.records and Now = Unmanage
+    and after (p.live = x))))
+  }
+}
+
+// A strict apply over a file of the user's, and over an edit of a managed one. Both generations
+// are new and nothing else is in the way.
+pred AttackStrictApply {
+  some p: Path, disj x, y: Digest {
+    live = p -> x and Now = Apply and Arg not in Committed and p = coming and p in comingExact and x not in p.(entering.target)
+    and after (p.live = x and no Current and Now = TakeOver
+    and after (Shows[p] and Now = Edit
+    and after (live = p -> y and y not in p.wrote and Now = Apply and Arg not in Committed and p = coming and p in comingExact and y not in p.(entering.target)
+    and after (p.live = y and p in Had))))
+  }
+}
+
+// A file adopted for its equal bytes is the user's all the same (#921).
+pred AttackEqualBytes {
+  some p: Path, x: Digest {
+    p.live = x and Now = Apply and p in comingExact
+    and after (Shows[p] and p.live = x and Now = Unmanage
+    and after (p.live = x))
+  }
+}
+
+// A rollback replaces the file its generation displaced, and no other.
+pred AttackRollback {
+  some p: Path, disj x, z: Digest {
+    p.live = x and Now = TakeOver
+    and after (Shows[p] and Now = Unmanage
+    and after (p.live = x and Now = Rollback and p in comingExact
+    and after (Shows[p] and Now = Unmanage
+    and after (p.live = x and Now = Edit
+    and after (p.live = z and Now = Rollback and p in comingExact and z not in p.(entering.target)
+    and after (p.live = z and p in exact and p not in Had))))))
+  }
+}
+
+// A rollback over an edit of a managed path: it goes on and leaves the edit.
+pred AttackRollbackOverEdit {
+  some disj p, q: Path, y: Digest, old: Gen {
+    no live and Now = Apply and Arg = old
+    and after (Current = old and Shows[p] and Now = Apply
+    and after (Current != old and Shows[p] and Shows[q] and Now = Edit
+    and after (p.live = y and y not in p.wrote and Now = Rollback and Arg = old
+      and p + q in comingExact and y not in p.(old.target) and q.wrote != q.(old.target)
+    and after (Current = old and p.live = y and Shows[q]))))
+  }
+}
+
+// The origin of a path that leaves would stand where a directory has to be. A strict apply of a
+// new generation that could enter everything else is refused; with consent the origin gets a record.
+pred AttackOriginInTheWay {
+  some a, q: Path, x: Digest {
+    q.parent = a and live = a -> x and Now = TakeOver and a in comingExact
+    and after (Shows[a] and Now = Apply and Arg not in Committed and q = coming and q in entered
+    and after (Shows[a] and Now = TakeOver and q in comingExact
+    and after (Shows[q] and no a.live and x in a.records)))
+  }
+}
+
+// The same inside a directory that comes as one link, on a rollback to a generation that was
+// written, and with nothing else there.
+pred AttackOriginInside {
+  some a, q: Path, x: Digest {
+    q.parent = a and no live and Now = Apply and a in comingExact
+    and after (Shows[a] and Now = Unmanage
+    and after (no live and Now = Edit
+    and after (live = q -> x and Now = TakeOver and q in comingExact
+    and after (Shows[q] and q.origin = x and Now = Rollback and Arg in Committed and a = coming
+    and after (Shows[q] and no a & managed and Now = Unmanage
+    and after (q.live = x))))))
+  }
+}
+
+// Nobody consents to replace a file by naming what is below it (D-0133).
+pred AttackTakeOverFromBelow {
+  some a, q: Path, x: Digest {
+    q.parent = a and live = a -> x and Now = TakeOver and q = coming and q in comingExact and q.(entering.mode) != Absent
+    and after (a.live = x and no Current and no a.records)
+  }
+}
+
+// A directory of the user's: a strict apply of a new generation leaves it, a take-over moves it
+// aside, and it does not return when its path is let go (D-0088).
+pred AttackDirectory {
+  some a, q: Path, x: Digest {
+    q.parent = a and live = q -> x and Now = Apply and Arg not in Committed and a = coming and a in comingExact
+    and after (q.live = x and no Current and Now = TakeOver
+    and after (Shows[a] and x in q.records and Now = Unmanage
+    and after (no live and no Current and x in q.records)))
+  }
+}
+
+// The user removes a managed link, puts a directory there and lets the path go.
+pred AttackDirectoryOverManaged {
+  some a, q: Path, disj x, y: Digest {
+    q.parent = a and a.live = x and Now = TakeOver and a in comingExact
+    and after (Shows[a] and Now = Edit
+    and after (no live and Now = Edit
+    and after (q.live = y and Now = Unmanage
+    and after (q.live = y and no a.live and x in a.records))))
+  }
+}
+
+// The parent of a path that is kept absent becomes a file.
+pred AttackAbsent {
+  some a, q: Path, disj x, y: Digest {
+    q.parent = a and q.live = x and Now = TakeOver and q.(entering.mode) = Absent
+    and after (Shows[q] and no live and Now = Edit
+    and after (a.live = y and Now = Unmanage
+    and after (a.live = y and no Current and x in q.records)))
+  }
+}
+
+// The user makes a directory of a path that both generations have: it is drift, and the rollback
+// goes on and leaves it.
+pred AttackDirectoryOnRollback {
+  some a, q: Path, old: Gen {
+    q.parent = a and Now = Apply and Arg = old
+    and after (Current = old and Shows[a] and Now = Apply
+    and after (Current != old and Shows[a] and Now = Edit
+    and after (no live and Now = Edit
+    and after (some q.live and Now = Rollback and Arg = old and a in comingExact
+    and after (Current = old and some q.live)))))
+  }
+}
+
+// Something appears at a path that is kept absent: a strict apply of a new generation leaves it, a
+// take-over moves it to a record, and what stood there first returns.
+pred AttackAbsentAppears {
+  some q: Path, disj x, y: Digest, disj first, second: Gen {
+    live = q -> x and Now = TakeOver and Arg = first and q.(first.mode) = Absent
+    and after (Shows[q] and Now = Edit
+    and after (live = q -> y and Now = Apply and Arg = second and q = coming and q.(second.mode) = Absent
+    and after (q.live = y and Current = first and Now = TakeOver and Arg = second
+    and after (Shows[q] and Current = second and y in q.records and Now = Unmanage
+    and after (q.live = x)))))
+  }
+}
+
+// A path is to be absent and the user has a file above it: accepted, and the file stays.
+pred AttackAbsentBelowFile {
+  some a, q: Path, x: Digest {
+    q.parent = a and a.live = x and Now = Apply and q.(entering.mode) = Absent
+    and after (a.live = x and some Current and no records and Now = Unmanage
+    and after (a.live = x and no Current))
+  }
+}
+
+// An application rewrites its seed: a take-over of a generation whose seed is another file goes
+// through and leaves it, and it stays when its entry goes.
+pred AttackSeed {
+  some p: Path, disj v, w: Digest, other: Gen {
+    no live and Now = Apply and p in sown
+    and after (Seeded[p] and p.live = v and Current != other and Now = Edit
+    and after (p.live = w and Now = TakeOver and Arg = other and p.(other.mode) = Seed and p.(other.target) != w
+    and after (Current = other and p.live = w and Now = Unmanage
+    and after (no Current and p.live = w))))
+  }
+}
+
+// A seed that was not touched goes; an equal file that was there first does not.
+pred AttackEqualSeed {
+  some disj p, q: Path, v: Digest {
+    no p.live and q.live = v and Now = Apply and p + q in coming - comingExact
+    and after (p.live = v and q.live = v and q.(Current.target) = v and Now = Unmanage
+    and after (no p.live and q.live = v))
+  }
+}
+
+// Upstream withdraws what is locked: `lock` keeps the pin, `update` of another tool as well.
+pred AttackUpstream {
+  some plat: Platform, disj s, other: Spec, disj a, b: Pin {
+    Now = Lock and plat.upstream[s] = a
+    and after (plat.pins[s] = a and plat.upstream[s] = b and plat.upstream[other] = b and Now = Lock
+    and after (plat.pins[s] = a and plat.upstream[s] = b and Now = Update and Named = other
+    and after (plat.pins[s] = a and plat.upstream[s] = b and Now = Update and Named = s
+    and after (plat.pins[s] = b))))
+  }
+}
+
+// gc runs while a process holds a tree, and again when it has let go.
+pred AttackCollection {
+  some h: Holder, disj d, part, junk: Digest {
+    d.refs = part and junk in Store and no live and Now = Hold
+    and after (h.leases = d and Now = Gc
+    and after (d + part in Store and junk not in Store and Now = Drop
+    and after (no Holder.leases and d in Store and Now = Gc
+    and after (no Store))))
+  }
+}
+
+// gc between two generations: the one left behind keeps what a rollback to it needs. No object
+// refers to another and the new generation does not use the old file, so nothing keeps it by chance.
+pred AttackCollectionBeforeRollback {
+  some p: Path, disj x, v, w: Digest, old: Gen {
+    no refs and live = p -> x and Now = TakeOver and Arg = old
+    and after (Current = old and p.live = v and Now = Apply
+    and after (Current != old and p.live = w and v not in Path.(Current.target) and Now = Gc
+    and after (v + x in Store and Now = Rollback and Arg = old
+    and after (Current = old and p.live = v))))
+  }
+}
+
+// ============================================================================
+// 8. Commands
+// ============================================================================
+
+check OriginReturns for 3 but 3 Path, 2 Gen, 4 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check WithoutInvariantAcrossSwitches for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check NothingLost for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check StrictAndRollbackHonorConsent for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
+check AllOrNothing for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+check SeedNeverOverwritesAppEdit for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
+check TreePathNoFileUnderFile for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 0
+check PinsMoveOnlyByUpdate for 3 but 1 Path, 1 Gen, 1 Digest, 2 Platform, 2 Spec, 3 Pin, 7 steps expect 0
+check CollectionRespectsLeases for 3 but 3 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 0
+
+run AttackStaleOrigin for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 8 steps expect 1
+run AttackSecondTakeOver for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackStrictApply for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackEqualBytes for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 4 steps expect 1
+run AttackRollback for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 8 steps expect 1
+run AttackRollbackOverEdit for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackOriginInTheWay for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 5 steps expect 1
+run AttackOriginInside for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 7 steps expect 1
+run AttackTakeOverFromBelow for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 3 steps expect 1
+run AttackDirectory for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 5 steps expect 1
+run AttackDirectoryOverManaged for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackDirectoryOnRollback for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackAbsent for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 5 steps expect 1
+run AttackAbsentAppears for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackAbsentBelowFile for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 3 steps expect 1
+run AttackSeed for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackEqualSeed for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 4 steps expect 1
+run AttackUpstream for 3 but 1 Path, 1 Gen, 1 Digest, 1 Platform, 2 Spec, 2 Pin, 6 steps expect 1
+run AttackCollection for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1
+run AttackCollectionBeforeRollback for 3 but 2 Path, 2 Gen, 3 Digest, 1 Platform, 1 Spec, 1 Pin, 6 steps expect 1

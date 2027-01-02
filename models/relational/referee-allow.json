@@ -1,0 +1,85 @@
+{
+  "version": 4,
+  "allow": [
+    {
+      "id": "AttackStaleOrigin",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackSecondTakeOver",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackStrictApply",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackEqualBytes",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackRollback",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackRollbackOverEdit",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackOriginInTheWay",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackOriginInside",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackTakeOverFromBelow",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackDirectory",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackDirectoryOverManaged",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackDirectoryOnRollback",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackAbsent",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackAbsentAppears",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackAbsentBelowFile",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackSeed",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackEqualSeed",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackUpstream",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackCollection",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    },
+    {
+      "id": "AttackCollectionBeforeRollback",
+      "reason": "A scenario for the run of the same name, which expects an instance. It constrains no law."
+    }
+  ]
+}
